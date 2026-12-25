@@ -14,6 +14,8 @@ Bug fixes are likely to be accepted without discussion.
 
 Feishin is built and tested with Node.js `v23.11.0` and pnpm `11.5.2`. Newer versions of Node.js are also supported.
 
+The repository pins Node.js and pnpm in `package.json`. Volta users must enable its experimental pnpm support by setting `VOLTA_FEATURE_PNPM=1` in their shell profile; after reloading the shell, Volta will use the pinned versions in this repository. Corepack users need a current Corepack release; older versions such as `0.23.0` cannot launch the pinned pnpm version.
+
 Useful development commands include:
 
 - `pnpm run dev` - Start the electron app development environment
