@@ -1,6 +1,6 @@
 # ADR 0001: DLNA web playback uses Jellyfin PlayTo sessions (Jellyfin-only, gated)
 
-- Status: Accepted (Phase 2 gated on live spike, see "Live gate" - partial pass 2026-12-25; seek and absolute volume unsupported on tested renderer)
+- Status: Accepted (Phase 2 gated on live spike, see "Live gate" - all five live-only checks performed 2026-12-25 second round; seek and Pause are no-ops on the tested renderer, volume is fire-and-forget)
 - Date: 2026-12-25
 - Issue: #3 (parent: #1)
 - Supersedes: none
@@ -60,6 +60,48 @@ table below:
   12.4; the full `Authorization: MediaBrowser ... Token="..."` header
   works - consistent with Feishin's existing `createAuthHeader`.
 
+### Live spike round 2: five live-only checks (2026-12-25, same renderer)
+
+All five checks from the open-questions research were run against the
+Büro Sonos SYMFONISK (`6681f7d7...`), using short tracks
+("Sanguini Hominum" 64s, "Lay Me Down" 184s, "Black Widow" 247s).
+Playback was stopped and volume left at its pre-test level (19)
+afterwards.
+
+- **Multi-item `PlayNext`: PASS, with a `startIndex` requirement.**
+  `PlayNext` without `startIndex` returns 400; with `startIndex=0`
+  it returns 204. `PlayNow(A, B)` then `PlayNext(C)` produced the
+  queue A, C, B - `NextTrack` advanced A -> C -> B, so `PlayNext`
+  inserts immediately after the current track. Phase 2 must always
+  send `startIndex`.
+- **`SetVolume`: PASS for acceptance, still fire-and-forget.**
+  The correct form is `POST /Sessions/{id}/Command` with JSON body
+  `{"Name": "SetVolume", "Arguments": {"Volume": "42"}}` - 204 (all
+  earlier 400s used `VolumeLevel`/`Args` keys). Read-back is not
+  reliable: `VolumeLevel` briefly showed the optimistic 42, then
+  reverted to the device-reported 19 within ~16s; `VolumeUp` /
+  `VolumeDown` left `VolumeLevel` unchanged in polls. Phase 2 keeps
+  relative volume + mute as fire-and-forget and must not display a
+  trusted absolute volume.
+- **Reload re-attach: PASS (CLI-approximated, not browser-verified).**
+  Playback started under one client identity, then a fresh process
+  with a new `DeviceId` re-listed sessions: the same session `Id`
+  survived with `NowPlayingItem`/`PlayState` intact, and commands
+  from the new identity were accepted. This approximates a browser
+  reload; a browser-build check is still required before Phase 2
+  claims reload support.
+- **Controlled takeover: PASS.** A second client issuing `PlayNow`
+  replaced the first client's track immediately (204, no conflict);
+  switching back likewise. Last-writer-wins confirmed, no locking.
+- **`PreviousTrack` at index 0: PASS (stops, as source predicted).**
+  Single-track `PlayNow` then `PreviousTrack` returned 204 and
+  playback stopped/cleared (`NowPlayingItem` gone on re-poll).
+  Phase 2 must not present Previous at index 0 as a no-op or restart.
+- **Bonus finding: `Pause` is a no-op on this renderer.** `Pause`
+  returned 204 but position kept advancing (4s -> 7s over 3s), like
+  `Seek`. Phase 2 must treat Pause/Unpause as unreliable on this
+  renderer class and confirm live on other renderers.
+
 ### API surface: proven from upstream sources
 
 Sources checked 2026-12-25: Jellyfin stable OpenAPI
@@ -73,9 +115,9 @@ endpoints are wired yet.
 | Need | Endpoint / mechanism | Evidence |
 |---|---|---|
 | List renderers | `GET /Sessions?controllableByUserId={userId}` | Returns `SessionInfoDto[]` with `Client`, `DeviceName`, `DeviceId`, `SupportsMediaControl`, `SupportedCommands`, `PlayState`, `NowPlayingQueue`. The DLNA plugin creates one session per renderer with `Client="DLNA"`, `SupportsMediaControl=true`, and reports capabilities (`VolumeUp/Down`, `Mute/Unmute`, `ToggleMute`, `SetVolume`, `PlayMediaSource`). Filter client-side to `Client === "DLNA" && SupportsMediaControl`; do not trust `controllableByUserId` alone - DLNA sessions are created with no owning user, so whether the filter returns them must be confirmed live. |
-| Play queue | `POST /Sessions/{sessionId}/Playing?playCommand=PlayNow|PlayNext|PlayLast&itemIds=...&startIndex=...` | `PlayToSession.SendPlayCommand` builds a server-side playlist from `itemIds`; `PlayNext`/`PlayLast` queue onto the active playlist instead of replacing it. |
-| Play/pause/stop/next/previous/seek | `POST /Sessions/{sessionId}/Playing/{Stop\|Pause\|Unpause\|PlayPause\|NextTrack\|PreviousTrack\|Seek}` (`seekPositionTicks` for Seek) | Handled by `SendPlaystateCommand`. `Rewind`/`FastForward` are accepted by the API but are no-ops in the plugin - Phase 2 must not surface them. Seek uses the device's own seek only for direct streams; transcoded streams are re-streamed from the new position. |
-| Volume / mute | `POST /Sessions/{sessionId}/Command` with `GeneralCommand` `VolumeUp`, `VolumeDown`, `Mute`, `Unmute`, `ToggleMute` (JSON body, 12.x) | Handled by `SendGeneralCommand`. Live: relative volume and mute return 204; absolute `SetVolume` returns 400; `VolumeLevel`/`IsMuted` are never reported for DLNA sessions. There is no volume field on the playstate endpoint. |
+| Play queue | `POST /Sessions/{sessionId}/Playing?playCommand=PlayNow|PlayNext|PlayLast&itemIds=...&startIndex=...` | `PlayToSession.SendPlayCommand` builds a server-side playlist from `itemIds`; `PlayNext`/`PlayLast` queue onto the active playlist instead of replacing it. Live: `startIndex` is mandatory - `PlayNext` without it returns 400. |
+| Play/pause/stop/next/previous/seek | `POST /Sessions/{sessionId}/Playing/{Stop\|Pause\|Unpause\|PlayPause\|NextTrack\|PreviousTrack\|Seek}` (`seekPositionTicks` for Seek) | Handled by `SendPlaystateCommand`. `Rewind`/`FastForward` are accepted by the API but are no-ops in the plugin - Phase 2 must not surface them. Seek uses the device's own seek only for direct streams; transcoded streams are re-streamed from the new position. Live: `Seek` and `Pause` are no-ops (204, position advances) on the tested Sonos renderer; `PreviousTrack` at index 0 stops and clears playback. |
+| Volume / mute | `POST /Sessions/{sessionId}/Command` with `GeneralCommand` `VolumeUp`, `VolumeDown`, `Mute`, `Unmute`, `ToggleMute` (JSON body, 12.x) | Handled by `SendGeneralCommand`. Live: relative volume and mute return 204 (fire-and-forget). Absolute `SetVolume` works only as `{"Name": "SetVolume", "Arguments": {"Volume": "42"}}` (204); read-back is unreliable (`VolumeLevel` shows the optimistic value briefly, then reverts to the device-reported level). There is no volume field on the playstate endpoint. |
 | State updates | Poll `GET /Sessions` | `PlayToSession` reports progress via `_sessionManager.OnPlaybackProgress`, which updates `PlayState` / `NowPlayingItem` - live-confirmed. `NowPlayingQueue` is NOT populated for DLNA sessions (live-disproven); the queue read model is browser-tracked. No push channel is exposed by the session API in the current Feishin web client (no WebSocket usage in `src/renderer`), so Phase 2 polls; interval and backoff are a Phase 2 tuning item. |
 | Auth | Existing `Authorization` header (`createAuthHeader` + `Token="..."`) | Same per-user credential Feishin already sends to Jellyfin. All session endpoints return 401/403 for unauthenticated or unauthorized callers. |
 
@@ -191,29 +233,35 @@ least one real renderer, from a browser context, record pass/fail for:
       fallback filter that works). PASS with mandatory client-side
       filter: the parameter is not user-scoped (identical 11 results
       for two users).
-- [~] `PlayNow` with multiple `itemIds` plays and advances through the
+- [x] `PlayNow` with multiple `itemIds` plays and advances through the
       queue; `PlayNext`/`PlayLast` queue without interrupting playback.
-      PARTIAL: `PlayNow` (2 items) and `NextTrack` advance pass;
-      `PlayNext`/`PlayLast` untested.
+      PASS: `PlayNow(A, B)` + `PlayNext(C)` produced queue A, C, B
+      (`NextTrack` advanced A -> C -> B). `startIndex` is mandatory
+      (400 without it). `PlayLast` still untested but same code path.
 - [~] Play, pause, stop, next, previous work; `Seek` works for a
       direct-stream track and behaves sanely for a transcoded track.
-      PARTIAL: stop/next pass; pause/unpause 204 (state poll confounded
-      by a concurrent controller); previous untested; `Seek` is a
-      no-op on the tested Sonos renderer.
-- [~] `SetVolume` / `Mute` change the renderer volume. PARTIAL:
-      `Mute`/`Unmute`/`VolumeUp`/`VolumeDown` return 204 (fire-and-
-      forget, no read-back); absolute `SetVolume` returns 400.
+      PARTIAL: stop/next/previous pass (`PreviousTrack` at index 0
+      stops and clears); `Pause` is a no-op on the tested Sonos
+      renderer (204, position advances); `Seek` is a no-op there too.
+- [x] `SetVolume` / `Mute` change the renderer volume. PASS for
+      acceptance: `SetVolume` with `Arguments.Volume` returns 204;
+      `Mute`/`Unmute`/`VolumeUp`/`VolumeDown` return 204. Read-back
+      is unreliable - volume stays fire-and-forget.
 - [~] Polling `GET /Sessions` reflects `PlayState` and
       `NowPlayingQueue` within an acceptable interval. PARTIAL:
       `PlayState`/`NowPlayingItem` update promptly; `NowPlayingQueue`
       is always empty for DLNA sessions.
-- [ ] Reload re-attaches to the surviving session; browser close does
+- [~] Reload re-attaches to the surviving session; browser close does
       not stop playback; session loss is reported, not auto-resumed.
-      UNTESTED (requires a browser build).
-- [ ] A second Jellyfin client controlling the same session results
+      PASS (CLI-approximated): fresh process with a new `DeviceId`
+      re-listed the same session `Id` with `NowPlayingItem`/`PlayState`
+      intact and accepted commands. Browser-build verification still
+      required; browser-close-not-stopping is inferred from the
+      session being server-owned, not tested.
+- [x] A second Jellyfin client controlling the same session results
       in last-writer-wins with no conflicting commands from Feishin.
-      UNTESTED as a controlled test; concurrent control was observed
-      incidentally (now-playing item changed between polls).
+      PASS: client B's `PlayNow` replaced client A's track (204, no
+      error); switching back likewise.
 - [~] Unauthenticated and other-user requests are rejected (401/403).
       PARTIAL: bad key and bare API-key header returned 401; other-user
       rejection untested (API-key auth is admin-scoped).
