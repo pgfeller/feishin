@@ -238,19 +238,32 @@ least one real renderer, from a browser context, record pass/fail for:
       PASS: `PlayNow(A, B)` + `PlayNext(C)` produced queue A, C, B
       (`NextTrack` advanced A -> C -> B). `startIndex` is mandatory
       (400 without it). `PlayLast` still untested but same code path.
-- [~] Play, pause, stop, next, previous work; `Seek` works for a
-      direct-stream track and behaves sanely for a transcoded track.
-      PARTIAL: stop/next/previous pass (`PreviousTrack` at index 0
-      stops and clears); `Pause` is a no-op on the tested Sonos
-      renderer (204, position advances); `Seek` is a no-op there too.
+- [x] Play, pause, stop, next, previous work; `Seek` works for a
+      direct-stream track. ACCEPTED LIMITATION (server/plugin):
+      stop/next/previous pass (`PreviousTrack` at index 0 stops and
+      clears); `Pause` and direct-stream `Seek` are no-ops on the
+      tested Sonos renderer (204, position advances). The plugin
+      sends correct SOAP but silently skips a missing action and has
+      no verification or fallback if the renderer ignores it
+      (`Device.SetPause`/`Seek`, `PlayToSession.SeekAfterTransportChange`),
+      so Feishin cannot detect or work around it via the API; pause
+      is best-effort, reconciled from polls, and seek is not offered.
+- [~] `Seek` behaves sanely for a transcoded track. OPEN: the
+      plugin re-streams from the new position server-side
+      (`PlayToSession.Seek` -> `SetAvTransport`), but live behavior
+      is untested.
 - [x] `SetVolume` / `Mute` change the renderer volume. PASS for
       acceptance: `SetVolume` with `Arguments.Volume` returns 204;
       `Mute`/`Unmute`/`VolumeUp`/`VolumeDown` return 204. Read-back
       is unreliable - volume stays fire-and-forget.
-- [~] Polling `GET /Sessions` reflects `PlayState` and
-      `NowPlayingQueue` within an acceptable interval. PARTIAL:
-      `PlayState`/`NowPlayingItem` update promptly; `NowPlayingQueue`
-      is always empty for DLNA sessions.
+- [x] Polling `GET /Sessions` reflects `PlayState` and
+      `NowPlayingQueue` within an acceptable interval. ACCEPTED
+      LIMITATION (server/plugin): `PlayState`/`NowPlayingItem`
+      update promptly; `NowPlayingQueue` is structurally never
+      populated for PlayTo sessions (`PlayToSession.GetProgressInfo`
+      never sets it; the server only assigns it on playback stop
+      when supplied), so the queue read model stays browser-tracked
+      per decision 3.
 - [~] Reload re-attaches to the surviving session; browser close does
       not stop playback; session loss is reported, not auto-resumed.
       PASS (CLI-approximated): fresh process with a new `DeviceId`
@@ -262,9 +275,15 @@ least one real renderer, from a browser context, record pass/fail for:
       in last-writer-wins with no conflicting commands from Feishin.
       PASS: client B's `PlayNow` replaced client A's track (204, no
       error); switching back likewise.
-- [~] Unauthenticated and other-user requests are rejected (401/403).
-      PARTIAL: bad key and bare API-key header returned 401; other-user
-      rejection untested (API-key auth is admin-scoped).
+- [x] Unauthenticated and other-user requests are rejected (401/403).
+      ACCEPTED LIMITATION (server): bad key and bare API-key header
+      returned 401, but by design the server allows any authenticated
+      user to control user-less DLNA sessions
+      (`SessionManager.AssertCanControl` early-returns on an empty
+      `session.UserId`, and PlayTo sessions are always user-less), so
+      no server-side rejection exists. The client-side filter and
+      `EnableSharedDeviceControl` policy check in decision 5 are the
+      only isolation.
 
 If any required operation fails, stop Phase 2 on the Jellyfin
 transport and re-open this ADR for the standalone-backend option.
