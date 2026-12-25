@@ -203,5 +203,9 @@
         "vite-plugin-pwa": "^1.3.0"
     },
     "packageManager": "pnpm@11.5.2",
-    "productName": "feishin"
+    "productName": "feishin",
+    "volta": {
+        "node": "23.11.0",
+        "pnpm": "11.5.2"
+    }
 }
