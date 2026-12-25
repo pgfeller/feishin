@@ -1,6 +1,6 @@
 # ADR 0001: DLNA web playback uses Jellyfin PlayTo sessions (Jellyfin-only, gated)
 
-- Status: Accepted (Phase 2 gated on live spike, see "Live gate")
+- Status: Accepted (Phase 2 gated on live spike, see "Live gate" - partial pass 2026-12-25; seek and absolute volume unsupported on tested renderer)
 - Date: 2026-12-25
 - Issue: #3 (parent: #1)
 - Supersedes: none
@@ -20,14 +20,45 @@ security model.
 
 ## Spike evidence
 
-### Live spike: NOT RUN - inconclusive
+### Live spike: PARTIAL PASS - control plane proven, queue read model disproven
 
-No Jellyfin instance with the DLNA plugin enabled and no DLNA renderer
-were supplied or reachable from this environment. The pass criteria of
-#3 (at least one renderer listed and one track played with state updates
-from a browser context) are therefore **not proven**. This ADR does not
-claim a live pass; it records the API-surface evidence below and gates
-Phase 2 on the live checklist at the end.
+Run 2026-12-25 against Jellyfin 12.4.0 (`server-02.ehrendingen:8096`,
+DLNA plugin 14.0.0.0, 11 DLNA renderers: Sonos/SYMFONISK). Target
+renderer: Sonos SYMFONISK bookshelf (Büro, `6681f7d7...`). Read-only
+checks first, then authorized control tests with a short track; playback
+stopped and volume restored afterwards. Corrections to the API-surface
+table below:
+
+- **Listing:** `GET /Sessions?controllableByUserId={userId}` returns
+  all 11 DLNA sessions, but identical results for two different users,
+  including other users' non-DLNA sessions. The filter is NOT
+  user-scoped. Client-side filtering to `Client === "DLNA" &&
+  SupportsMediaControl` is mandatory; one DLNA session had
+  `SupportsMediaControl=false` and is excluded by it. User-less DLNA
+  sessions ARE returned.
+- **Queue read model: disproven.** `NowPlayingQueue` was `[]` and
+  `PlaylistItemId` null on a natively playing DLNA session AND after a
+  PlayTo `PlayNow` with two items. The PlayTo playlist is server-side
+  only; `GET /Sessions` exposes `NowPlayingItem` and `PlayState`, not
+  the queue. Phase 2 must track the queue in the browser (decision 3).
+- **Play/queue/transport: pass.** `PlayNow` (two items) plays and
+  `NextTrack` advances to the second item. One first `PlayNow` attempt
+  returned 404 and the now-playing item changed between polls - a
+  concurrent controller was active; retries returned 204. `Stop` works.
+  `PlayNext`/`PlayLast`/`PreviousTrack` untested. `Pause`/`Unpause`
+  returned 204 (state poll was confounded by the concurrent
+  controller).
+- **Seek: no-op on this renderer.** `Seek?seekPositionTicks=200000000`
+  returned 204 but position advanced exactly as if unseeked (4s to 7s
+  over 3s). Phase 2 must not surface seek as reliable for DLNA.
+- **Volume: relative only, fire-and-forget.** `Mute`/`Unmute` and
+  `VolumeUp`/`VolumeDown` return 204. Absolute `SetVolume` returned
+  400 in every form tried (`VolumeLevel` property, `Args`,
+  `Arguments.VolumeLevel`). `VolumeLevel`/`IsMuted` are never populated
+  on DLNA sessions, so volume is not readable back.
+- **Auth quirk:** a bare `X-MediaBrowser-Api-Key` header returns 401 on
+  12.4; the full `Authorization: MediaBrowser ... Token="..."` header
+  works - consistent with Feishin's existing `createAuthHeader`.
 
 ### API surface: proven from upstream sources
 
@@ -44,8 +75,8 @@ endpoints are wired yet.
 | List renderers | `GET /Sessions?controllableByUserId={userId}` | Returns `SessionInfoDto[]` with `Client`, `DeviceName`, `DeviceId`, `SupportsMediaControl`, `SupportedCommands`, `PlayState`, `NowPlayingQueue`. The DLNA plugin creates one session per renderer with `Client="DLNA"`, `SupportsMediaControl=true`, and reports capabilities (`VolumeUp/Down`, `Mute/Unmute`, `ToggleMute`, `SetVolume`, `PlayMediaSource`). Filter client-side to `Client === "DLNA" && SupportsMediaControl`; do not trust `controllableByUserId` alone - DLNA sessions are created with no owning user, so whether the filter returns them must be confirmed live. |
 | Play queue | `POST /Sessions/{sessionId}/Playing?playCommand=PlayNow|PlayNext|PlayLast&itemIds=...&startIndex=...` | `PlayToSession.SendPlayCommand` builds a server-side playlist from `itemIds`; `PlayNext`/`PlayLast` queue onto the active playlist instead of replacing it. |
 | Play/pause/stop/next/previous/seek | `POST /Sessions/{sessionId}/Playing/{Stop\|Pause\|Unpause\|PlayPause\|NextTrack\|PreviousTrack\|Seek}` (`seekPositionTicks` for Seek) | Handled by `SendPlaystateCommand`. `Rewind`/`FastForward` are accepted by the API but are no-ops in the plugin - Phase 2 must not surface them. Seek uses the device's own seek only for direct streams; transcoded streams are re-streamed from the new position. |
-| Volume / mute | `POST /Sessions/{sessionId}/Command` with `GeneralCommand` `SetVolume` (`Arguments.Volume`), `VolumeUp`, `VolumeDown`, `Mute`, `Unmute`, `ToggleMute` | Handled by `SendGeneralCommand`. There is no volume field on the playstate endpoint. |
-| State updates | Poll `GET /Sessions` | `PlayToSession` reports progress via `_sessionManager.OnPlaybackProgress`, which updates the session's `PlayState` / `NowPlayingQueue`. No push channel is exposed by the session API in the current Feishin web client (no WebSocket usage in `src/renderer`), so Phase 2 polls; interval and backoff are a Phase 2 tuning item. |
+| Volume / mute | `POST /Sessions/{sessionId}/Command` with `GeneralCommand` `VolumeUp`, `VolumeDown`, `Mute`, `Unmute`, `ToggleMute` (JSON body, 12.x) | Handled by `SendGeneralCommand`. Live: relative volume and mute return 204; absolute `SetVolume` returns 400; `VolumeLevel`/`IsMuted` are never reported for DLNA sessions. There is no volume field on the playstate endpoint. |
+| State updates | Poll `GET /Sessions` | `PlayToSession` reports progress via `_sessionManager.OnPlaybackProgress`, which updates `PlayState` / `NowPlayingItem` - live-confirmed. `NowPlayingQueue` is NOT populated for DLNA sessions (live-disproven); the queue read model is browser-tracked. No push channel is exposed by the session API in the current Feishin web client (no WebSocket usage in `src/renderer`), so Phase 2 polls; interval and backoff are a Phase 2 tuning item. |
 | Auth | Existing `Authorization` header (`createAuthHeader` + `Token="..."`) | Same per-user credential Feishin already sends to Jellyfin. All session endpoints return 401/403 for unauthenticated or unauthorized callers. |
 
 ### Standalone-backend fallback audit (if the live gate fails)
@@ -96,11 +127,16 @@ graph TD
    progression, volume, or seek).
 2. **Scope: Jellyfin-only.** Navidrome/OpenSubsonic DLNA support is a
    separate decision and out of scope for Phase 2.
-3. **Queue ownership: Jellyfin server.** The `PlayToSession` playlist
-   is authoritative. The browser sends `itemIds` with `PlayNow` /
-   `PlayNext` / `PlayLast` and treats `GET /Sessions` (`NowPlayingQueue`,
-   `PlayState`) as the read model. The browser queue is not mirrored
-   into the renderer session beyond the initial send. Multi-room /
+3. **Queue ownership: Jellyfin server, browser-tracked read model.**
+   The `PlayToSession` playlist is authoritative for playback order,
+   but live testing proved `GET /Sessions` never exposes it for DLNA
+   sessions (`NowPlayingQueue` stays `[]`, `PlaylistItemId` null even
+   after a PlayTo `PlayNow`). The browser therefore owns the queue
+   read model: it sends `itemIds` with `PlayNow` / `PlayNext` /
+   `PlayLast`, tracks order locally, and uses `NowPlayingItem` +
+   `PlayState` only to reconcile the current item and position. The
+   queue is not recoverable after reload; on re-attach Phase 2 shows
+   the current item only, never a reconstructed queue. Multi-room /
    grouping and local-to-renderer handoff remain out of scope.
 4. **Reload / reconnect / browser close:** Playback continues on the
    renderer after reload, reconnect, or browser close - the Jellyfin
@@ -112,22 +148,25 @@ graph TD
    "renderer unavailable" and require re-selection; never auto-resume
    playback.
 5. **Concurrent controllers:** Last controller wins at the Jellyfin
-   session level. Phase 2 only controls sessions returned for the
-   current user (`controllableByUserId`) and only when the user's
-   Jellyfin policy permits remote control (`EnableRemoteControlOfOtherUsers`
-   / `EnableSharedDeviceControl`). A second controller taking over is
-   accepted behavior (same as Jellyfin's own clients); Phase 2 must not
-   attempt device lock, and must surface a taken-over session as
-   unavailable on the next poll rather than issuing conflicting
-   commands. Groups (Sonos topology) are not created via this path.
+   session level. Live testing showed `controllableByUserId` is not
+   user-scoped, so Phase 2 filters client-side to
+   `Client === "DLNA" && SupportsMediaControl` and only controls
+   sessions after the user's Jellyfin policy permits remote control
+   (`EnableRemoteControlOfOtherUsers` / `EnableSharedDeviceControl`)
+   is checked. A second controller taking over is accepted behavior
+   (same as Jellyfin's own clients); Phase 2 must not attempt device
+   lock, and must surface a taken-over session as unavailable on the
+   next poll rather than issuing conflicting commands. Groups (Sonos
+   topology) are not created via this path.
 6. **Security model:** Reuse the existing per-user Jellyfin
    `Authorization` credential exactly as other Jellyfin calls do. No
    new token, no admin credential delivered to the browser, no
    unauthenticated endpoint, no renderer URLs or stream URLs exposed
    to the browser. `itemIds` must belong to the current user's library
    (enforced by Jellyfin's own authorization on the Play call).
-   Volume/seek/transport commands go only to session IDs obtained from
-   `GET /Sessions` for the current user.
+   Volume/transport commands go only to session IDs obtained from
+   `GET /Sessions` and passing the client-side DLNA filter above.
+   Seek is not offered for DLNA (live no-op on the tested renderer).
 
 ## Consequences
 
@@ -147,21 +186,37 @@ graph TD
 Against a real Jellyfin instance with the DLNA plugin enabled and at
 least one real renderer, from a browser context, record pass/fail for:
 
-- [ ] `GET /Sessions?controllableByUserId=...` lists the renderer with
+- [x] `GET /Sessions?controllableByUserId=...` lists the renderer with
       `Client="DLNA"` and `SupportsMediaControl=true` (or document the
-      fallback filter that works).
-- [ ] `PlayNow` with multiple `itemIds` plays and advances through the
+      fallback filter that works). PASS with mandatory client-side
+      filter: the parameter is not user-scoped (identical 11 results
+      for two users).
+- [~] `PlayNow` with multiple `itemIds` plays and advances through the
       queue; `PlayNext`/`PlayLast` queue without interrupting playback.
-- [ ] Play, pause, stop, next, previous work; `Seek` works for a
+      PARTIAL: `PlayNow` (2 items) and `NextTrack` advance pass;
+      `PlayNext`/`PlayLast` untested.
+- [~] Play, pause, stop, next, previous work; `Seek` works for a
       direct-stream track and behaves sanely for a transcoded track.
-- [ ] `SetVolume` / `Mute` change the renderer volume.
-- [ ] Polling `GET /Sessions` reflects `PlayState` and
-      `NowPlayingQueue` within an acceptable interval.
+      PARTIAL: stop/next pass; pause/unpause 204 (state poll confounded
+      by a concurrent controller); previous untested; `Seek` is a
+      no-op on the tested Sonos renderer.
+- [~] `SetVolume` / `Mute` change the renderer volume. PARTIAL:
+      `Mute`/`Unmute`/`VolumeUp`/`VolumeDown` return 204 (fire-and-
+      forget, no read-back); absolute `SetVolume` returns 400.
+- [~] Polling `GET /Sessions` reflects `PlayState` and
+      `NowPlayingQueue` within an acceptable interval. PARTIAL:
+      `PlayState`/`NowPlayingItem` update promptly; `NowPlayingQueue`
+      is always empty for DLNA sessions.
 - [ ] Reload re-attaches to the surviving session; browser close does
       not stop playback; session loss is reported, not auto-resumed.
+      UNTESTED (requires a browser build).
 - [ ] A second Jellyfin client controlling the same session results
       in last-writer-wins with no conflicting commands from Feishin.
-- [ ] Unauthenticated and other-user requests are rejected (401/403).
+      UNTESTED as a controlled test; concurrent control was observed
+      incidentally (now-playing item changed between polls).
+- [~] Unauthenticated and other-user requests are rejected (401/403).
+      PARTIAL: bad key and bare API-key header returned 401; other-user
+      rejection untested (API-key auth is admin-scoped).
 
 If any required operation fails, stop Phase 2 on the Jellyfin
 transport and re-open this ADR for the standalone-backend option.
