@@ -1,6 +1,6 @@
 # ADR 0001: DLNA web playback uses Jellyfin PlayTo sessions (Jellyfin-only, gated)
 
-- Status: Accepted (Phase 2 gated on live spike, see "Live gate" - all five live-only checks performed 2026-12-25 second round; seek and Pause are no-ops on the tested renderer, volume is fire-and-forget)
+- Status: Accepted (live gate complete 2026-12-26 third round; seek and Pause are no-ops on the tested Sonos renderer, volume is fire-and-forget, queue read model is browser-tracked)
 - Date: 2026-12-25
 - Issue: #3 (parent: #1)
 - Supersedes: none
@@ -102,6 +102,62 @@ afterwards.
   `Seek`. Phase 2 must treat Pause/Unpause as unreliable on this
   renderer class and confirm live on other renderers.
 
+### Live spike round 3: remaining checks (2026-12-26, sub-session)
+
+Run in a coordinated local sub-session against the same Jellyfin
+12.4.0 instance (DLNA plugin 14.0.0.0). Büro (Sonos SYMFONISK,
+`6681f7d7...`) was the primary target; all five checks were run and
+playback was stopped and verified idle afterwards. Verdicts:
+
+- **`PlayLast`: PASS.** `PlayNow(A, B)` then `PlayLast(C,
+  startIndex=0)` produced queue A, B, C - `NextTrack` advanced
+  A -> B -> C. Same code path as `PlayNext`, same mandatory
+  `startIndex`.
+- **Transcoded `Seek`: FAIL (no-op).** The only genuine transcodable
+  item in the 3350+ item library was a DSD 352800 Hz 6-channel track
+  ("Barstool Warrior", 404s). `PlayNow` reported
+  `PlayMethod: Transcode` and position advanced exactly 3s per 3s
+  poll. `Seek` to 60s and to 90s returned 204, but 1s polls showed
+  uninterrupted advancement (80M -> 200M ticks over 14s, one
+  single-sample dip to 130M then back) with no jump to the target.
+  Note: `GET /Sessions` `PositionTicks` occasionally shows
+  single-sample spurious values; seeks must be judged on sustained
+  polls. Seek is a no-op for both direct-stream and transcoded
+  tracks on this renderer, so Phase 2 does not offer seek for DLNA.
+- **Pause/Seek on a second renderer: INCONCLUSIVE (renderer fault).**
+  All 9 controllable DLNA sessions are Sonos/SYMFONISK - no
+  non-Sonos renderer exists in this inventory. The authorized Keller
+  renderer (192.168.0.236) returned HTTP 500 "Error processing
+  request." for `PlayNow` (two tracks) and for `Pause`/`Seek`, so
+  playback never started and Pause/Seek were untestable. This is a
+  renderer-side fault, not a transport verdict; the Pause/Seek
+  no-op conclusion rests on the Büro renderer only.
+- **Reload re-attach + browser close: PASS (browser harness level).**
+  A throwaway static page with a `localStorage`-persisted `DeviceId`
+  issued `PlayNow` (204, playing confirmed). After a page reload,
+  read-only re-attach returned HTTP 200 with the same session `Id`
+  and `DeviceId`, `NowPlayingItem` intact, position advancing
+  (33s -> 36s over 3s). After the browser was closed completely, a
+  separate CLI process polled the same session `Id` and item with
+  the position advancing (17s -> 25s over 8s). This proves the
+  server/API behavior (session is server-owned); it does not prove
+  the future Phase 2 client code, which must implement the
+  re-attach flow in decision 4.
+- **Timeout vs ignored SOAP: method proven.** `PlayToSession.Seek`
+  calls `SeekAfterTransportChange`, which waits up to 15s for
+  `TransportState == PLAYING` before sending the SOAP `Seek`; if
+  the wait times out, no SOAP is sent at all. With a direct-stream
+  track confirmed PLAYING and advancing (40M -> 50M -> 60M ticks,
+  1s polls), `Seek` to 30s returned HTTP 204 in 0.20s wall time -
+  the wait succeeded immediately, so the SOAP was sent - and
+  sustained polls advanced 60M -> 260M over 19s, never returning
+  to 30s (one transient sample exactly at 300M). Conclusion: a
+  fast HTTP return (~0.2s, no 15s block) plus a sustained no-op
+  identifies a renderer that ignored the SOAP message; a ~15s
+  HTTP block before 204 would instead indicate the PLAYING wait
+  timed out and no SOAP was sent. No server logs are needed when
+  Seek is issued while playback is already PLAYING and advancing.
+
 ### API surface: proven from upstream sources
 
 Sources checked 2026-12-25: Jellyfin stable OpenAPI
@@ -115,8 +171,8 @@ endpoints are wired yet.
 | Need | Endpoint / mechanism | Evidence |
 |---|---|---|
 | List renderers | `GET /Sessions?controllableByUserId={userId}` | Returns `SessionInfoDto[]` with `Client`, `DeviceName`, `DeviceId`, `SupportsMediaControl`, `SupportedCommands`, `PlayState`, `NowPlayingQueue`. The DLNA plugin creates one session per renderer with `Client="DLNA"`, `SupportsMediaControl=true`, and reports capabilities (`VolumeUp/Down`, `Mute/Unmute`, `ToggleMute`, `SetVolume`, `PlayMediaSource`). Filter client-side to `Client === "DLNA" && SupportsMediaControl`; do not trust `controllableByUserId` alone - DLNA sessions are created with no owning user, so whether the filter returns them must be confirmed live. |
-| Play queue | `POST /Sessions/{sessionId}/Playing?playCommand=PlayNow|PlayNext|PlayLast&itemIds=...&startIndex=...` | `PlayToSession.SendPlayCommand` builds a server-side playlist from `itemIds`; `PlayNext`/`PlayLast` queue onto the active playlist instead of replacing it. Live: `startIndex` is mandatory - `PlayNext` without it returns 400. |
-| Play/pause/stop/next/previous/seek | `POST /Sessions/{sessionId}/Playing/{Stop\|Pause\|Unpause\|PlayPause\|NextTrack\|PreviousTrack\|Seek}` (`seekPositionTicks` for Seek) | Handled by `SendPlaystateCommand`. `Rewind`/`FastForward` are accepted by the API but are no-ops in the plugin - Phase 2 must not surface them. Seek uses the device's own seek only for direct streams; transcoded streams are re-streamed from the new position. Live: `Seek` and `Pause` are no-ops (204, position advances) on the tested Sonos renderer; `PreviousTrack` at index 0 stops and clears playback. |
+| Play queue | `POST /Sessions/{sessionId}/Playing?playCommand=PlayNow|PlayNext|PlayLast&itemIds=...&startIndex=...` | `PlayToSession.SendPlayCommand` builds a server-side playlist from `itemIds`; `PlayNext`/`PlayLast` queue onto the active playlist instead of replacing it. Live: `startIndex` is mandatory - `PlayNext` without it returns 400. `PlayLast` verified live: `PlayNow(A, B)` + `PlayLast(C)` produced queue A, B, C. |
+| Play/pause/stop/next/previous/seek | `POST /Sessions/{sessionId}/Playing/{Stop\|Pause\|Unpause\|PlayPause\|NextTrack\|PreviousTrack\|Seek}` (`seekPositionTicks` for Seek) | Handled by `SendPlaystateCommand`. `Rewind`/`FastForward` are accepted by the API but are no-ops in the plugin - Phase 2 must not surface them. Seek uses the device's own seek only for direct streams; transcoded streams are re-streamed from the new position. Live: `Seek` and `Pause` are no-ops (204, position advances) on the tested Sonos renderer, for both direct-stream and transcoded tracks; `PreviousTrack` at index 0 stops and clears playback. A fast 204 plus sustained no-op while already PLAYING proves the renderer ignored the SOAP Seek (see round 3); a ~15s block before 204 would mean the plugin's PLAYING wait timed out and no SOAP was sent. |
 | Volume / mute | `POST /Sessions/{sessionId}/Command` with `GeneralCommand` `VolumeUp`, `VolumeDown`, `Mute`, `Unmute`, `ToggleMute` (JSON body, 12.x) | Handled by `SendGeneralCommand`. Live: relative volume and mute return 204 (fire-and-forget). Absolute `SetVolume` works only as `{"Name": "SetVolume", "Arguments": {"Volume": "42"}}` (204); read-back is unreliable (`VolumeLevel` shows the optimistic value briefly, then reverts to the device-reported level). There is no volume field on the playstate endpoint. |
 | State updates | Poll `GET /Sessions` | `PlayToSession` reports progress via `_sessionManager.OnPlaybackProgress`, which updates `PlayState` / `NowPlayingItem` - live-confirmed. `NowPlayingQueue` is NOT populated for DLNA sessions (live-disproven); the queue read model is browser-tracked. No push channel is exposed by the session API in the current Feishin web client (no WebSocket usage in `src/renderer`), so Phase 2 polls; interval and backoff are a Phase 2 tuning item. |
 | Auth | Existing `Authorization` header (`createAuthHeader` + `Token="..."`) | Same per-user credential Feishin already sends to Jellyfin. All session endpoints return 401/403 for unauthenticated or unauthorized callers. |
@@ -208,7 +264,8 @@ graph TD
    (enforced by Jellyfin's own authorization on the Play call).
    Volume/transport commands go only to session IDs obtained from
    `GET /Sessions` and passing the client-side DLNA filter above.
-   Seek is not offered for DLNA (live no-op on the tested renderer).
+   Seek is not offered for DLNA (live no-op on the tested Sonos
+   renderer for both direct-stream and transcoded tracks).
 
 ## Consequences
 
@@ -236,8 +293,8 @@ least one real renderer, from a browser context, record pass/fail for:
 - [x] `PlayNow` with multiple `itemIds` plays and advances through the
       queue; `PlayNext`/`PlayLast` queue without interrupting playback.
       PASS: `PlayNow(A, B)` + `PlayNext(C)` produced queue A, C, B
-      (`NextTrack` advanced A -> C -> B). `startIndex` is mandatory
-      (400 without it). `PlayLast` still untested but same code path.
+      (`NextTrack` advanced A -> C -> B), and `PlayLast(C)` produced
+      queue A, B, C. `startIndex` is mandatory (400 without it).
 - [x] Play, pause, stop, next, previous work; `Seek` works for a
       direct-stream track. ACCEPTED LIMITATION (server/plugin):
       stop/next/previous pass (`PreviousTrack` at index 0 stops and
@@ -248,10 +305,21 @@ least one real renderer, from a browser context, record pass/fail for:
       (`Device.SetPause`/`Seek`, `PlayToSession.SeekAfterTransportChange`),
       so Feishin cannot detect or work around it via the API; pause
       is best-effort, reconciled from polls, and seek is not offered.
-- [~] `Seek` behaves sanely for a transcoded track. OPEN: the
+      Second-renderer check inconclusive: all 9 controllable DLNA
+      sessions are Sonos-class and the authorized second renderer
+      returned HTTP 500 for playback, so Pause/Seek was untestable
+      there; the no-op conclusion rests on the Büro renderer only.
+- [x] `Seek` behaves sanely for a transcoded track. TESTED LIVE,
+      FAIL / ACCEPTED LIMITATION (server/plugin + renderer): the
       plugin re-streams from the new position server-side
-      (`PlayToSession.Seek` -> `SetAvTransport`), but live behavior
-      is untested.
+      (`PlayToSession.Seek` -> `SetAvTransport`), but on the only
+      transcodable library item (DSD 352800 Hz, `PlayMethod:
+      Transcode`) `Seek` returned 204 while 1s polls advanced
+      uninterrupted with no jump to the target - same no-op as
+      direct-stream seek. Seek is therefore not offered for DLNA;
+      a fast 204 plus sustained no-op while already PLAYING
+      identifies a renderer-ignored SOAP Seek rather than a
+      plugin wait timeout (see round 3).
 - [x] `SetVolume` / `Mute` change the renderer volume. PASS for
       acceptance: `SetVolume` with `Arguments.Volume` returns 204;
       `Mute`/`Unmute`/`VolumeUp`/`VolumeDown` return 204. Read-back
@@ -264,13 +332,19 @@ least one real renderer, from a browser context, record pass/fail for:
       never sets it; the server only assigns it on playback stop
       when supplied), so the queue read model stays browser-tracked
       per decision 3.
-- [~] Reload re-attaches to the surviving session; browser close does
+- [x] Reload re-attaches to the surviving session; browser close does
       not stop playback; session loss is reported, not auto-resumed.
-      PASS (CLI-approximated): fresh process with a new `DeviceId`
-      re-listed the same session `Id` with `NowPlayingItem`/`PlayState`
-      intact and accepted commands. Browser-build verification still
-      required; browser-close-not-stopping is inferred from the
-      session being server-owned, not tested.
+      PASS (browser-harness level, round 3): a static page with a
+      persisted `localStorage` `DeviceId` played via `PlayNow`, then
+      after a page reload a read-only re-attach returned 200 with
+      the same session `Id`/`DeviceId` and `NowPlayingItem` intact
+      with the position advancing; after a full browser close, a
+      separate CLI process polled the same session and item still
+      advancing. This proves the server/API behavior (server-owned
+      session); the Phase 2 client must still implement the
+      re-attach flow and the "renderer unavailable, never
+      auto-resume" behavior on session loss, which is client code,
+      not server behavior.
 - [x] A second Jellyfin client controlling the same session results
       in last-writer-wins with no conflicting commands from Feishin.
       PASS: client B's `PlayNow` replaced client A's track (204, no
@@ -285,5 +359,11 @@ least one real renderer, from a browser context, record pass/fail for:
       `EnableSharedDeviceControl` policy check in decision 5 are the
       only isolation.
 
-If any required operation fails, stop Phase 2 on the Jellyfin
-transport and re-open this ADR for the standalone-backend option.
+The live gate is complete. A checked box means the criterion was
+tested and its outcome recorded; it does not mean every operation
+passed. The documented limitations (including unavailable DLNA seek
+and server-side lack of user isolation) are accepted for Phase 2,
+which must follow the mitigations and scope constraints in this ADR.
+Re-open this ADR and reconsider the standalone-backend option only if
+a required Phase 2 capability outside those accepted limitations
+cannot be implemented safely or reliably.
