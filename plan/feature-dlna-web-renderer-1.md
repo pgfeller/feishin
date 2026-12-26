@@ -92,7 +92,7 @@ Parent issue: [#1](https://github.com/pgfeller/feishin/issues/1) - Add DLNA rend
 |------|-------------|-----------|------|
 | TASK-015 | Negative security tests: unauthenticated requests, cross-origin requests, SSRF-shaped device/control URLs, and token-leak checks in logs for the selected web path. Fix findings before closing. | | |
 | TASK-016 | Update `Dockerfile` / `ng.conf.template` / `docker-compose.yaml` only if the selected architecture needs them (proxy or service wiring); update `README.md` Web and Docker section with network requirements, security, supported backends, and known renderer limitations. | | |
-| TASK-017 | Reconcile implemented behavior with `specs/002-music-playback/spec.md` and `specs/003-client-surfaces/spec.md` (living specs, per `docs/agents/issue-tracker.md`); add a mermaid architecture diagram to the ADR or README showing browser, backend, and renderer boundaries and data flow. | | |
+| TASK-017 | Add a mermaid architecture diagram to the ADR or README showing browser, backend, and renderer boundaries and data flow. | | |
 | TASK-018 | Regression pass: `pnpm build:web`, `pnpm build:electron`, `pnpm lint`, Electron DLNA playback on a real device, and browser-local playback. Close parent issue #1 only when all its acceptance criteria are checked or explicitly deferred with rationale. | | |
 
 ## 3. Alternatives
@@ -120,7 +120,6 @@ Parent issue: [#1](https://github.com/pgfeller/feishin/issues/1) - Add DLNA rend
 - **FILE-006**: `src/renderer/api/jellyfin/jellyfin-controller.ts` - Jellyfin DLNA session/playback methods (Option A only).
 - **FILE-007**: Standalone DLNA service extracted from `src/main/features/core/dlna/` (Option B only).
 - **FILE-008**: `Dockerfile`, `ng.conf.template`, `docker-compose.yaml`, `README.md` - deployment and documentation updates (phase 5).
-- **FILE-009**: `specs/002-music-playback/spec.md`, `specs/003-client-surfaces/spec.md` - living spec reconciliation.
 
 ## 6. Testing
 
@@ -147,5 +146,4 @@ Parent issue: [#1](https://github.com/pgfeller/feishin/issues/1) - Add DLNA rend
 - `docs/agents/api.md` - server library data layer
 - `docs/agents/frontend.md` - renderer UI, Zustand, i18n patterns
 - `docs/agents/logging.md` - logging for diagnosable paths
-- `specs/002-music-playback/spec.md`, `specs/003-client-surfaces/spec.md` - living specs to reconcile
 - Upstream v1.17.0 evidence cited in parent issue: Dockerfile, `ng.conf.template`, `src/renderer/features/player/components/dlna-cast-button.tsx`, `src/preload/index.ts`, `src/main/features/core/dlna/ssdp-discovery.ts`

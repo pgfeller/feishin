@@ -1,11 +1,11 @@
 # Issue tracker: Local Markdown
 
-Transient feature proposals, issue notes, and wayfinding work live as Markdown in `.scratch/`. Durable product behavior specs live in the tracked `specs/` directory; update those when an implemented behavior changes. See `specs/README.md`.
+Transient feature proposals, issue notes, and wayfinding work live as Markdown in `.scratch/`.
 
 ## Conventions
 
 - One feature per directory: `.scratch/<feature-slug>/`
-- A proposal spec is `.scratch/<feature-slug>/spec.md`; when its behavior is implemented and intended to persist, reconcile it with the relevant living spec in `specs/`
+- A proposal spec is `.scratch/<feature-slug>/spec.md`
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` — never a single combined tickets file
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
