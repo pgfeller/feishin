@@ -9,6 +9,7 @@ import { playerHandoff } from '../audio-player/engine/player-handoff';
 import { DeviceList } from '/@/renderer/features/player/components/dlna/device-list';
 import { GroupBuilder } from '/@/renderer/features/player/components/dlna/group-builder';
 import { SpeakerPropertiesButton } from '/@/renderer/features/player/components/dlna/speaker-properties-button';
+import { WebCastButton } from '/@/renderer/features/player/components/web-cast-button';
 import {
     usePlaybackSettings,
     usePlayerActions,
@@ -360,7 +361,7 @@ export const DlnaCastButton = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    if (!isElectron()) return null;
+    if (!isElectron()) return <WebCastButton />;
 
     const expandGroupDevices = devices.filter(
         (d) =>

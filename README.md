@@ -143,6 +143,8 @@ services:
 
 7. _Optional_ - App settings (theme, language, sidebar options, etc.) can be overridden with environment variables on first run. The variables use the `FS_` prefix (e.g. `FS_GENERAL_THEME=defaultDark`, `FS_GENERAL_LANGUAGE=de`). See [the settings environment variable documentation](docs/ENV_SETTINGS.md) for the full list.
 
+8. _Optional_ - Casting to DLNA speakers in the web/Docker version works through the Jellyfin server: install the DLNA PlayTo plugin on your Jellyfin server and the cast button lists speakers discovered by Jellyfin. No host networking or extra ports are needed on the Feishin container. Casting uses your own Jellyfin credentials; it is Jellyfin-only and does not support speaker grouping. Some renderers ignore seek or pause commands even though Jellyfin reports success, so verify behavior with your speaker.
+
 ## FAQ
 
 ### MPV is either not working or is rapidly switching between pause/play states

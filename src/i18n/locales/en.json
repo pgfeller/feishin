@@ -1458,6 +1458,11 @@
         "disconnectAndContinue": "Disconnect and Continue",
         "noDevicesFound": "No DLNA devices found",
         "nowCasting": "Now casting",
+        "web": {
+            "pluginRequired": "Install the DLNA PlayTo plugin on your Jellyfin server and make sure the speaker is on the same network.",
+            "unauthorized": "The server rejected the cast request. Check your Jellyfin credentials.",
+            "unsupportedOperation": "{{operation}} is not supported by this device."
+        },
         "searching": "Searching for devices…",
         "shiftDisconnectHint": "Hold Shift and press Disconnect to keep playing on the speaker",
         "group": {
