@@ -2,6 +2,9 @@
 FROM node:23-alpine AS builder
 WORKDIR /app
 
+# Install Python for node-gyp native module builds
+RUN apk add --no-cache python3
+
 # Copy package.json first to cache node_modules
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .
 
@@ -12,6 +15,10 @@ RUN pnpm install
 
 # Copy code and build with cached modules
 COPY . .
+# Use increased memory mode for building;
+# sandbox environments may need 4GB+ for full Electron/Vite build
+ARG NODE_OPTIONS=--max-old-space-size=4096
+ENV NODE_OPTIONS=${NODE_OPTIONS}
 RUN pnpm run build:web
 
 # --- Production stage
