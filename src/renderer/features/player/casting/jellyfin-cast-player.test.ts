@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+
+import { CastError, secondsToTicks, ticksToSeconds } from './cast-types.ts';
+import {
+    buildGeneralCommandRequest,
+    buildPlayQueueRequest,
+    buildPlaystateRequest,
+} from './jellyfin-playto.ts';
+
+// Test the core logic functions from jellyfin-cast-player.tsx
+describe('core cast player logic', () => {
+    beforeEach(() => {
+        // Reset mock state before each test
+    });
+
+    describe('secondsToTicks / ticksToSeconds', () => {
+        it('converts seconds to ticks correctly', () => {
+            assert.equal(secondsToTicks(2.5), 25_000_000);
+        });
+
+        it('converts ticks to seconds correctly', () => {
+            assert.equal(ticksToSeconds(25_000_000), 2.5);
+        });
+
+        it('handles null ticks', () => {
+            assert.equal(ticksToSeconds(null), 0);
+        });
+    });
+
+    describe('buildPlayQueueRequest', () => {
+        it('builds PlayNow with startIndex and ticks', () => {
+            const req = buildPlayQueueRequest('sess-1', ['a', 'b'], 1, 12);
+            assert.equal(req.path, 'Sessions/sess-1/Playing');
+            assert.equal(req.params?.playCommand, 'PlayNow');
+            assert.equal(req.params?.startIndex, 1);
+            assert.equal(req.params?.startPositionTicks, 120_000_000);
+            assert.deepEqual(req.params?.itemIds, ['a', 'b']);
+        });
+
+        it('rejects empty queue', () => {
+            assert.throws(() => buildPlayQueueRequest('s', []), CastError);
+        });
+
+        it('rejects bad startIndex', () => {
+            assert.throws(() => buildPlayQueueRequest('s', ['a'], 1), CastError);
+        });
+    });
+
+    describe('buildGeneralCommandRequest - SetVolume', () => {
+        it('builds SetVolume with the proven Volume argument encoding', () => {
+            const req = buildGeneralCommandRequest('s', 'SetVolume', 42);
+            assert.equal(req.path, 'Sessions/s/Command/SetVolume');
+            assert.deepEqual(JSON.parse(req.params?.args as string), {
+                Arguments: { Volume: '42' },
+                Name: 'SetVolume',
+            });
+            // Clamp test
+            assert.deepEqual(
+                JSON.parse(buildGeneralCommandRequest('s', 'SetVolume', 150).params?.args as string)
+                    .Arguments,
+                { Volume: '100' },
+            );
+        });
+    });
+
+    describe('buildPlaystateRequest - Seek', () => {
+        it('builds seek with ticks', () => {
+            const req = buildPlaystateRequest('s', 'Seek', 5);
+            assert.equal(req.path, 'Sessions/s/Playing/Seek');
+            assert.equal(req.params?.seekPositionTicks, 50_000_000);
+        });
+    });
+});
