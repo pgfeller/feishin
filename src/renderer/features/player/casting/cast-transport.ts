@@ -2,12 +2,12 @@ import axios from 'axios';
 
 import type { CastTransport } from './cast-types';
 
+import { isJellyfinServer } from './cast-types';
 import { CastRequest, CastRequestFn, createJellyfinPlayToTransport } from './jellyfin-playto';
 
 import { createAuthHeader } from '/@/renderer/api/jellyfin/jellyfin-api';
 import { useAuthStore } from '/@/renderer/store';
 import { getServerUrl } from '/@/renderer/utils/normalize-server-url';
-import { ServerType } from '/@/shared/types/domain-types';
 
 export const createDefaultRequestFn = (): CastRequestFn => async (req: CastRequest) => {
     const server = useAuthStore.getState().currentServer;
@@ -29,8 +29,10 @@ export const createDefaultRequestFn = (): CastRequestFn => async (req: CastReque
     return { data: res.data, status: res.status };
 };
 
+// The request fn resolves `currentServer` on every request, so a transport
+// built once stays valid across server switches. Only the Jellyfin gate is
+// evaluated here; callers must re-derive on server identity change.
 export const getCastTransport = (): CastTransport | null => {
-    const server = useAuthStore.getState().currentServer;
-    if (!server || server.type !== ServerType.JELLYFIN) return null;
+    if (!isJellyfinServer(useAuthStore.getState().currentServer)) return null;
     return createJellyfinPlayToTransport(createDefaultRequestFn());
 };

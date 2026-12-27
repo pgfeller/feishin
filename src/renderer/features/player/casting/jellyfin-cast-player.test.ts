@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { CastError, secondsToTicks, ticksToSeconds } from './cast-types.ts';
+import { CastError, isJellyfinServer, secondsToTicks, ticksToSeconds } from './cast-types.ts';
 import {
     buildGeneralCommandRequest,
     buildPlayQueueRequest,
@@ -39,7 +39,7 @@ describe('core cast player logic', () => {
         });
 
         it('rejects empty queue', () => {
-            assert.throws(() => buildPlayQueueRequest('s', []), CastError);
+            assert.throws(() => buildPlayQueueRequest('s', [], 0), CastError);
         });
 
         it('rejects bad startIndex', () => {
@@ -61,6 +61,15 @@ describe('core cast player logic', () => {
                     .Arguments,
                 { Volume: '100' },
             );
+        });
+    });
+
+    describe('isJellyfinServer', () => {
+        it('only gates in Jellyfin servers', () => {
+            assert.equal(isJellyfinServer({ type: 'jellyfin' }), true);
+            assert.equal(isJellyfinServer({ type: 'navidrome' }), false);
+            assert.equal(isJellyfinServer(null), false);
+            assert.equal(isJellyfinServer({}), false);
         });
     });
 

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { CastDevice, CastTransport } from '../casting/cast-types';
+import type { CastDevice } from '../casting/cast-types';
 
 import { useCastStore } from '../casting/cast-store';
 import { getCastTransport } from '../casting/cast-transport';
 
-import { usePlaybackSettings, useSettingsStoreActions } from '/@/renderer/store';
+import { useAuthStore, usePlaybackSettings, useSettingsStoreActions } from '/@/renderer/store';
 import { logger } from '/@/renderer/utils/logger';
 import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 import { Button } from '/@/shared/components/button/button';
@@ -30,7 +30,11 @@ export function WebCastButton() {
     const [showPopover, setShowPopover] = useState(false);
     const [devices, setDevices] = useState<CastDevice[]>([]);
     const [isLoading, setIsLoading] = useState(false);
-    const [transport] = useState<CastTransport | null>(() => getCastTransport());
+    // Subscribe to server identity so the Jellyfin gate re-evaluates on
+    // server switch. The request fn reads the current server per request,
+    // so recomputing the transport here is cheap and always fresh.
+    useAuthStore((state) => `${state.currentServer?.id ?? ''}:${state.currentServer?.type ?? ''}`);
+    const transport = getCastTransport();
 
     const isConnected = settings.type === PlayerType.DLNA && Boolean(deviceId);
 

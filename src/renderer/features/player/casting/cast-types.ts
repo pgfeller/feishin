@@ -78,3 +78,7 @@ export const secondsToTicks = (seconds: number): number =>
 
 export const ticksToSeconds = (ticks?: null | number): number =>
     ticks ? Math.max(0, ticks / TICKS_PER_SECOND) : 0;
+
+/** Web DLNA casting is only available against Jellyfin (PlayTo sessions). */
+export const isJellyfinServer = (server: null | { type?: string }): boolean =>
+    server?.type === 'jellyfin';
