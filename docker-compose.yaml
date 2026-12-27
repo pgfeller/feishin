@@ -1,11 +1,7 @@
 services:
     feishin:
         container_name: feishin
-        build:
-            context: .
-            dockerfile: Dockerfile
-            args:
-                - NODE_OPTIONS=--max-old-space-size=4096
+        image: "ghcr.io/jeffvli/feishin:latest"
         restart: unless-stopped
         environment:
             - SERVER_NAME=jellyfin # pre-defined server name
