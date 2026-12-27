@@ -143,10 +143,13 @@ describe('transport', () => {
         );
     });
 
-    it('maps getState from the matching session', async () => {
-        const { request } = fake(() => ({ data: [dlnaSession], status: 200 }));
+    it('maps getState from the matching session without an activity filter', async () => {
+        const { calls, request } = fake(() => ({ data: [dlnaSession], status: 200 }));
         const state = await createJellyfinPlayToTransport(request).getState('sess-1');
         assert.equal(state.positionSeconds, 3);
+        // DLNA sessions have a stale LastActivityDate, so activeWithinSeconds
+        // would filter the target out of the poll.
+        assert.equal(calls[0].params, undefined);
         await assert.rejects(
             () => createJellyfinPlayToTransport(request).getState('missing'),
             (e: any) => e instanceof CastError && e.kind === 'notFound',

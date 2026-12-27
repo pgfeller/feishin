@@ -77,12 +77,18 @@ export function JellyfinCastPlayer() {
     };
 
     useEffect(() => {
+        lastSentQueueKeyRef.current = '';
+    }, [deviceId]);
+
+    useEffect(() => {
         const previousStatus = lastStatusRef.current;
         lastStatusRef.current = status;
         if (!transport || !deviceId) return;
 
         if (status === PlayerStatus.PLAYING && currentSong) {
-            if (previousStatus === PlayerStatus.PAUSED) {
+            // Resume with Unpause only if a queue was already sent to this
+            // device; otherwise fall through and send PlayNow.
+            if (previousStatus === PlayerStatus.PAUSED && lastSentQueueKeyRef.current !== '') {
                 void runCommand('play', () => transport.play(deviceId));
                 return;
             }

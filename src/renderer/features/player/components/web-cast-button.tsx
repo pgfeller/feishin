@@ -103,7 +103,10 @@ export function WebCastButton() {
                 <ActionIcon
                     icon="cast"
                     iconProps={{ color: isConnected ? 'primary' : undefined, size: 'lg' }}
-                    onClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        setShowPopover((opened) => !opened);
+                    }}
                     size="sm"
                     tooltip={{
                         label: isConnected

@@ -139,11 +139,9 @@ export const createJellyfinPlayToTransport = (request: CastRequestFn): CastTrans
     };
 
     const findSession = async (deviceId: string): Promise<JellyfinSession> => {
-        const res = await request({
-            method: 'GET',
-            params: { activeWithinSeconds: 300 },
-            path: 'Sessions',
-        }).catch((e) => {
+        // No activeWithinSeconds filter: DLNA sessions carry a stale
+        // LastActivityDate and would be filtered out of the poll.
+        const res = await request({ method: 'GET', path: 'Sessions' }).catch((e) => {
             throw toCastError(e);
         });
         if (!isSuccess(res.status)) throw toCastError({ response: { status: res.status } });
