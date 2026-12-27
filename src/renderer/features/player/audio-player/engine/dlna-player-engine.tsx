@@ -1,8 +1,8 @@
 import type { RefObject } from 'react';
 
-import isElectron from 'is-electron';
 import { useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
+import { dlnaTransport } from '../../dlna-transport';
 import { playerHandoff } from './player-handoff';
 
 import { api } from '/@/renderer/api';
@@ -36,8 +36,8 @@ type SongWithAudioMeta = {
     suffix?: null | string;
 };
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
-const dlnaPlayerListener = isElectron() ? window.api.dlnaPlayerListener : null;
+const dlnaPlayer = dlnaTransport;
+const dlnaPlayerListener = dlnaTransport;
 const SUFFIX_MIME_MAP: Record<string, string> = {
     aac: 'audio/aac',
     flac: 'audio/flac',

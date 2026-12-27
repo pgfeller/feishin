@@ -1,11 +1,12 @@
-import isElectron from 'is-electron';
 import { useEffect, useRef } from 'react';
+
+import { dlnaTransport } from '../../player/dlna-transport';
 
 import { useRadioPlayer, useRadioStore } from '/@/renderer/features/radio/hooks/use-radio-player';
 import { usePlayerActions, usePlayerMuted, usePlayerVolume } from '/@/renderer/store';
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
-const dlnaPlayerListener = isElectron() ? window.api.dlnaPlayerListener : null;
+const dlnaPlayer = dlnaTransport;
+const dlnaPlayerListener = dlnaTransport;
 
 export function RadioDlnaPlayer() {
     const { currentStreamUrl, stationName } = useRadioPlayer();

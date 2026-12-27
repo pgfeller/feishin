@@ -1,10 +1,10 @@
-import isElectron from 'is-electron';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { DlnaDevice, GroupMember } from './dlna/types';
 
 import { playerHandoff } from '../audio-player/engine/player-handoff';
+import { dlnaTransport } from '../dlna-transport';
 
 import { DeviceList } from '/@/renderer/features/player/components/dlna/device-list';
 import { GroupBuilder } from '/@/renderer/features/player/components/dlna/group-builder';
@@ -28,8 +28,8 @@ import { Text } from '/@/shared/components/text/text';
 import { toast } from '/@/shared/components/toast/toast';
 import { PlayerStatus, PlayerType } from '/@/shared/types/types';
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
-const dlnaPlayerListener = isElectron() ? window.api.dlnaPlayerListener : null;
+const dlnaPlayer = dlnaTransport;
+const dlnaPlayerListener = dlnaTransport;
 
 type Screen = 'connected' | 'connecting' | 'expand-group' | 'group' | 'group-build' | 'idle';
 
@@ -360,7 +360,7 @@ export const DlnaCastButton = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    if (!isElectron()) return null;
+    if (!dlnaTransport) return null;
 
     const expandGroupDevices = devices.filter(
         (d) =>

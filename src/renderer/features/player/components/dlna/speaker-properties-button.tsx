@@ -1,6 +1,7 @@
-import isElectron from 'is-electron';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { dlnaTransport } from '../../dlna-transport';
 
 import {
     ListConfigBooleanControl,
@@ -22,7 +23,7 @@ interface SpeakerProperties {
     treble: number;
 }
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
+const dlnaPlayer = dlnaTransport;
 export const SpeakerPropertiesButton = ({
     deviceId,
     deviceName,

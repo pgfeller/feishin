@@ -53,9 +53,9 @@ Parent issue: [#1](https://github.com/pgfeller/feishin/issues/1) - Add DLNA rend
 
 | Task | Description | Completed | Date |
 |------|-------------|-----------|------|
-| TASK-004 | Introduce a shared transport interface mirroring the `dlnaPlayer` / `dlnaPlayerListener` surface in `src/preload/dlna-player.ts` (methods plus event listeners), placed under `src/renderer/features/player/` (no `/@/main` imports). Electron implementation delegates to `window.api.dlnaPlayer` / `window.api.dlnaPlayerListener`; web implementation returns an explicit unavailable/unsupported state until phase 3. | | |
-| TASK-005 | Migrate `src/renderer/features/player/components/dlna-cast-button.tsx` and `src/renderer/features/player/audio-player/dlna-player.tsx` to the new transport; replace the `isElectron()` render guard with a transport-availability check that keeps the control hidden when no transport exists. Verify Electron discovery, connect, group, and speaker-property flows unchanged. | | |
-| TASK-006 | Add a test runner (vitest, web config only) and unit tests for the transport adapter: Electron delegation, web-unavailable state, event subscription/unsubscription, and error propagation. Run `pnpm typecheck`, `pnpm lint-code`, and `pnpm build:electron`. | | |
+| TASK-004 | Introduce a shared transport interface mirroring the `dlnaPlayer` / `dlnaPlayerListener` surface in `src/preload/dlna-player.ts` (methods plus event listeners), placed under `src/renderer/features/player/` (no `/@/main` imports). Electron implementation delegates to `window.api.dlnaPlayer` / `window.api.dlnaPlayerListener`; web implementation returns an explicit unavailable/unsupported state until phase 3. | Yes | 2026-12-26 |
+| TASK-005 | Migrate `src/renderer/features/player/components/dlna-cast-button.tsx` and `src/renderer/features/player/audio-player/dlna-player.tsx` to the new transport; replace the `isElectron()` render guard with a transport-availability check that keeps the control hidden when no transport exists. Verify Electron discovery, connect, group, and speaker-property flows unchanged. | Yes | 2026-12-26 |
+| TASK-006 | Add a test runner (vitest, web config only) and unit tests for the transport adapter: Electron delegation, web-unavailable state, event subscription/unsubscription, and error propagation. Run `pnpm typecheck`, `pnpm lint-code`, and `pnpm build:electron`. | Yes | 2026-12-26 |
 
 ### Implementation Phase 3 - Selected web transport (exactly one branch)
 
