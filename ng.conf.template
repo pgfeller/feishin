@@ -1,3 +1,7 @@
+upstream dlna_helper {
+  server unix:/run/dlna/api.sock;
+}
+
 server {
   listen 9180;
   listen [::]:9180;
@@ -26,5 +30,17 @@ server {
   location ${PUBLIC_PATH}/settings.js {
     alias /etc/nginx/conf.d/settings.js;
     add_header Cache-Control "no-store";
+  }
+
+  location ^~ ${PUBLIC_PATH}api/dlna/ {
+    rewrite ^${PUBLIC_PATH}api/dlna/(.*)$ /api/dlna/$1 break;
+    proxy_pass http://dlna_helper;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_cookie_path /api/dlna ${PUBLIC_PATH}api/dlna;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 150s;
+    proxy_send_timeout 150s;
   }
 }

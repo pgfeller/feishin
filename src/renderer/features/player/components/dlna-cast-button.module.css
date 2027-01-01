@@ -1,0 +1,13 @@
+.group-device {
+    height: auto;
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    text-align: left;
+    white-space: normal;
+    border-radius: 6px;
+}
+
+.group-device:focus-visible {
+    outline: 2px solid var(--theme-colors-primary);
+    outline-offset: 2px;
+}

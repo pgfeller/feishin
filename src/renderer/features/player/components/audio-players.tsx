@@ -6,6 +6,7 @@ import { UserFavoriteEventPayload, UserRatingEventPayload } from '/@/renderer/ev
 import { DiscordRpcHook } from '/@/renderer/features/discord-rpc/use-discord-rpc';
 import { DlnaPlayer } from '/@/renderer/features/player/audio-player/dlna-player';
 import { MainPlayerListenerHook } from '/@/renderer/features/player/audio-player/hooks/use-main-player-listener';
+import { JellyfinCastPlayer } from '/@/renderer/features/player/audio-player/jellyfin-cast-player';
 import { JukeboxPlayer } from '/@/renderer/features/player/audio-player/jukebox-player';
 import { MpvPlayer } from '/@/renderer/features/player/audio-player/mpv-player';
 import { WebPlayer } from '/@/renderer/features/player/audio-player/web-player';
@@ -385,6 +386,13 @@ const AudioPlayersContent = ({
     }
 
     if (playbackType === PlayerType.DLNA) {
+        if (!isElectron()) {
+            return (
+                <ComponentErrorBoundary>
+                    <JellyfinCastPlayer />
+                </ComponentErrorBoundary>
+            );
+        }
         return (
             <ComponentErrorBoundary>
                 {isRadioActive ? <RadioDlnaPlayer /> : <DlnaPlayer />}

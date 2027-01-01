@@ -14,6 +14,11 @@
     display: inline-flex;
 }
 
+.mobile-label {
+    margin-bottom: var(--theme-spacing-xs);
+    text-align: center;
+}
+
 .group-panel {
     position: absolute;
     right: calc(-1 * var(--theme-spacing-sm));

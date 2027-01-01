@@ -4,6 +4,7 @@ import isElectron from 'is-electron';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { webDlnaPlayer } from '../../casting/dlna-http-adapter';
 import styles from './volume-button.module.css';
 
 import { CustomPlayerbarSlider } from '/@/renderer/features/player/components/playerbar-slider';
@@ -16,6 +17,7 @@ import {
     useVolumeWheelStep,
     useVolumeWidth,
 } from '/@/renderer/store';
+import { logger } from '/@/renderer/utils/logger';
 import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 import { Paper } from '/@/shared/components/paper/paper';
 import { Text } from '/@/shared/components/text/text';
@@ -23,7 +25,7 @@ import { useMediaQuery } from '/@/shared/hooks/use-media-query';
 import { useThrottledCallback } from '/@/shared/hooks/use-throttled-callback';
 import { useThrottledValue } from '/@/shared/hooks/use-throttled-value';
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
+const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : webDlnaPlayer;
 const dlnaPlayerListener = isElectron() ? window.api.dlnaPlayerListener : null;
 const ipc = isElectron() ? window.api.ipc : null;
 
@@ -80,6 +82,7 @@ const GroupMemberVolumeRow = ({
             <div className={styles.volumeControl}>
                 <span className={styles.iconTarget}>
                     <ActionIcon
+                        aria-label={`${t(muted ? 'player.unmute' : 'player.mute')}: ${member.device.name}`}
                         icon={
                             muted ? 'volumeMute' : member.volume > 50 ? 'volumeMax' : 'volumeNormal'
                         }
@@ -106,6 +109,7 @@ const GroupMemberVolumeRow = ({
                         onClick={(event) => event.stopPropagation()}
                         onWheel={handleWheel}
                         size={6}
+                        thumbLabel={`${t('dlna.volume.label')}: ${member.device.name}`}
                         value={member.volume}
                         w={volumeWidth}
                     />
@@ -115,7 +119,11 @@ const GroupMemberVolumeRow = ({
     );
 };
 
-export const DlnaVolumeButton = () => {
+export const DlnaVolumeButton = ({
+    showSliderOnMobile = false,
+}: {
+    showSliderOnMobile?: boolean;
+}) => {
     const { t } = useTranslation();
     const { bindings } = useHotkeySettings();
     const volume = usePlayerVolume();
@@ -124,10 +132,12 @@ export const DlnaVolumeButton = () => {
     const volumeWidth = useVolumeWidth();
     const { decreaseVolume, increaseVolume, mediaToggleMute, setVolume } = usePlayer();
     const isMinWidth = useMediaQuery('(max-width: 480px)');
+    const hideSlider = isMinWidth && !showSliderOnMobile;
     const [sliderValue, setSliderValue] = useState(volume);
     const throttledVolume = useThrottledValue(sliderValue, 100);
     const [groupMembers, setGroupMembers] = useState<DlnaGroupMember[]>([]);
     const groupMembersRef = useRef<DlnaGroupMember[]>([]);
+    const pendingVolumeChangeRef = useRef<null | number>(null);
     const [isShiftDown, setIsShiftDown] = useState(false);
     const [memberMutes, setMemberMutes] = useState<Record<string, boolean>>({});
     const isGroupMode = groupMembers.length > 1;
@@ -147,7 +157,7 @@ export const DlnaVolumeButton = () => {
     }, []);
 
     useEffect(() => {
-        if (!dlnaPlayer || !dlnaPlayerListener) return;
+        if (!dlnaPlayer) return;
 
         const setGroupState = (state: DlnaGroupMember[]) => {
             groupMembersRef.current = state;
@@ -170,14 +180,23 @@ export const DlnaVolumeButton = () => {
                 return next;
             });
         };
-        const unsubscribeGroupState = dlnaPlayerListener.rendererDlnaGroupState(handleGroupState);
+        const unsubscribeGroupState = dlnaPlayerListener?.rendererDlnaGroupState(handleGroupState);
         const unsubscribeMemberVolume =
-            dlnaPlayerListener.rendererDlnaGroupMemberVolume(handleMemberVolume);
-        void dlnaPlayer.getGroupState().then(setGroupState);
+            dlnaPlayerListener?.rendererDlnaGroupMemberVolume(handleMemberVolume);
+        const refreshGroupState = () =>
+            void dlnaPlayer
+                .getGroupState()
+                .then(setGroupState)
+                .catch((error) => {
+                    logger.warn('DLNA group volume state refresh failed', error);
+                });
+        refreshGroupState();
+        const interval = dlnaPlayerListener ? undefined : setInterval(refreshGroupState, 2000);
 
         return () => {
-            unsubscribeGroupState();
-            unsubscribeMemberVolume();
+            unsubscribeGroupState?.();
+            unsubscribeMemberVolume?.();
+            if (interval) clearInterval(interval);
         };
     }, []);
 
@@ -193,20 +212,33 @@ export const DlnaVolumeButton = () => {
     }, [volume]);
 
     useEffect(() => {
+        const pendingVolume = pendingVolumeChangeRef.current;
+        if (pendingVolume === null || pendingVolume !== throttledVolume) return;
+
+        pendingVolumeChangeRef.current = null;
         setVolume(throttledVolume);
     }, [setVolume, throttledVolume]);
 
     useEffect(() => {
+        pendingVolumeChangeRef.current = null;
         setSliderValue(volume);
     }, [volume]);
 
     const handleMuteToggle = useCallback((deviceId: string, nextMuted: boolean) => {
         setMemberMutes((current) => ({ ...current, [deviceId]: nextMuted }));
-        ipc?.send('dlna-group-member-mute', { deviceId, muted: nextMuted });
+        if (ipc) {
+            ipc.send('dlna-group-member-mute', { deviceId, muted: nextMuted });
+        } else {
+            void Promise.resolve(dlnaPlayer?.setGroupMemberMute(deviceId, nextMuted)).catch(
+                (error) => logger.error('DLNA group member mute failed', error),
+            );
+        }
     }, []);
 
     const handleMemberVolume = useCallback((deviceId: string, nextVolume: number) => {
-        void dlnaPlayer?.setGroupMemberVolume(deviceId, nextVolume);
+        void Promise.resolve(dlnaPlayer?.setGroupMemberVolume(deviceId, nextVolume)).catch(
+            (error) => logger.error('DLNA group member volume failed', error),
+        );
         setGroupMembers((current) => {
             const next = current.map((member) =>
                 member.device.id === deviceId ? { ...member, volume: nextVolume } : member,
@@ -228,10 +260,12 @@ export const DlnaVolumeButton = () => {
     const handleMute = useCallback(() => mediaToggleMute(), [mediaToggleMute]);
     const handleVolumeSlider = useCallback(
         (nextVolume: number) => {
+            if (nextVolume === sliderValue) return;
             if (showGroupVolumePanel && !isShiftDown) applyVolumeToGroup(nextVolume);
+            pendingVolumeChangeRef.current = nextVolume;
             setSliderValue(nextVolume);
         },
-        [applyVolumeToGroup, isShiftDown, showGroupVolumePanel],
+        [applyVolumeToGroup, isShiftDown, showGroupVolumePanel, sliderValue],
     );
     const handleVolumeWheel = useCallback(
         (event: WheelEvent<HTMLButtonElement | HTMLDivElement>) => {
@@ -242,7 +276,9 @@ export const DlnaVolumeButton = () => {
                 volumeWheelStep,
                 event.deltaY <= 0 && event.deltaX <= 0,
             );
+            if (nextVolume === sliderValue) return;
             if (showGroupVolumePanel && !isShiftDown) applyVolumeToGroup(nextVolume);
+            pendingVolumeChangeRef.current = nextVolume;
             setSliderValue(nextVolume);
         },
         [applyVolumeToGroup, isShiftDown, showGroupVolumePanel, sliderValue, volumeWheelStep],
@@ -259,6 +295,11 @@ export const DlnaVolumeButton = () => {
 
     return (
         <div className={styles.root}>
+            {showSliderOnMobile && (
+                <Text className={styles.mobileLabel} size="xs">
+                    {t('dlna.volume.label')}
+                </Text>
+            )}
             {showGroupVolumePanel && (
                 <Paper className={styles.groupPanel} radius="md" shadow="xl">
                     <Text c="dimmed" className={styles.groupMode} size="xs" ta="center">
@@ -288,6 +329,7 @@ export const DlnaVolumeButton = () => {
             <div className={styles.volumeControl}>
                 <span className={styles.iconTarget}>
                     <ActionIcon
+                        aria-label={muted ? t('player.unmute') : t('player.mute')}
                         icon={muted ? 'volumeMute' : volume > 50 ? 'volumeMax' : 'volumeNormal'}
                         iconProps={{ color: muted ? 'muted' : undefined, size: 'xl' }}
                         onClick={(event) => {
@@ -296,10 +338,7 @@ export const DlnaVolumeButton = () => {
                             if (showGroupVolumePanel && !isShiftDown) {
                                 const nextMutes = Object.fromEntries(
                                     nonCoordinators.map((member) => {
-                                        ipc?.send('dlna-group-member-mute', {
-                                            deviceId: member.device.id,
-                                            muted: nextMuted,
-                                        });
+                                        handleMuteToggle(member.device.id, nextMuted);
                                         return [member.device.id, nextMuted];
                                     }),
                                 );
@@ -313,7 +352,7 @@ export const DlnaVolumeButton = () => {
                         variant="subtle"
                     />
                 </span>
-                {!isMinWidth && (
+                {!hideSlider && (
                     <CustomPlayerbarSlider
                         max={100}
                         min={0}
@@ -321,8 +360,9 @@ export const DlnaVolumeButton = () => {
                         onClick={(event) => event.stopPropagation()}
                         onWheel={handleVolumeWheel}
                         size={6}
+                        thumbLabel={t('dlna.volume.label')}
                         value={sliderValue}
-                        w={volumeWidth}
+                        w={showSliderOnMobile ? '60vw' : volumeWidth}
                     />
                 )}
             </div>

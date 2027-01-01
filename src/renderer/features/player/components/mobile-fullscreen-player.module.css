@@ -76,6 +76,11 @@
     justify-content: flex-start;
     width: 100%;
     padding: 1rem;
+
+    :global(button) {
+        min-width: 44px;
+        min-height: 44px;
+    }
 }
 
 .header-info {
@@ -186,6 +191,14 @@
     width: 100%;
     padding: 0 1rem;
     padding-bottom: 1.5rem;
+}
+
+.mobile-dlna-volume {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: center;
+    width: 100%;
+    padding: 0 1rem 1rem;
 }
 
 .bottom-controls-bar {

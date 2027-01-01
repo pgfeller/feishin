@@ -5,11 +5,17 @@ import { useTranslation } from 'react-i18next';
 import type { DlnaDevice, GroupMember } from './dlna/types';
 
 import { playerHandoff } from '../audio-player/engine/player-handoff';
+import { useCastStore } from '../casting/cast-store';
+import { isJellyfinServer } from '../casting/cast-types';
+import { webDlnaPlayer } from '../casting/dlna-http-adapter';
+import { getRestorableLocalVolume } from '../casting/previous-playback';
+import styles from './dlna-cast-button.module.css';
 
 import { DeviceList } from '/@/renderer/features/player/components/dlna/device-list';
 import { GroupBuilder } from '/@/renderer/features/player/components/dlna/group-builder';
 import { SpeakerPropertiesButton } from '/@/renderer/features/player/components/dlna/speaker-properties-button';
 import {
+    useCurrentServer,
     usePlaybackSettings,
     usePlayerActions,
     usePlayerStore,
@@ -17,6 +23,7 @@ import {
     useSettingsStoreActions,
 } from '/@/renderer/store';
 import { useTimestampStoreBase } from '/@/renderer/store/timestamp.store';
+import { logger } from '/@/renderer/utils/logger';
 import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 import { Button } from '/@/shared/components/button/button';
 import { Group } from '/@/shared/components/group/group';
@@ -24,17 +31,20 @@ import { AppIcon } from '/@/shared/components/icon/icon';
 import { Paper } from '/@/shared/components/paper/paper';
 import { Popover } from '/@/shared/components/popover/popover';
 import { Spinner } from '/@/shared/components/spinner/spinner';
+import { Stack } from '/@/shared/components/stack/stack';
 import { Text } from '/@/shared/components/text/text';
 import { toast } from '/@/shared/components/toast/toast';
 import { PlayerStatus, PlayerType } from '/@/shared/types/types';
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
+const dlnaPlayer = isElectron()
+    ? (window.api.dlnaPlayer as unknown as typeof webDlnaPlayer)
+    : webDlnaPlayer;
 const dlnaPlayerListener = isElectron() ? window.api.dlnaPlayerListener : null;
 
 type Screen = 'connected' | 'connecting' | 'expand-group' | 'group' | 'group-build' | 'idle';
 
 function isSonosDevice(device: DlnaDevice): boolean {
-    return device.id.toUpperCase().includes('RINCON');
+    return Boolean(device.isGroupable) || device.id.toUpperCase().includes('RINCON');
 }
 
 export const DlnaCastButton = () => {
@@ -43,12 +53,18 @@ export const DlnaCastButton = () => {
     const { mediaPause, setVolume } = usePlayerActions();
     const volume = usePlayerVolume();
     const settings = usePlaybackSettings();
+    const currentServer = useCurrentServer();
+    const setCastDevice = useCastStore((state) => state.setDevice);
 
-    const [screen, setScreen] = useState<Screen>('idle');
+    const [screen, setScreen] = useState<Screen>(
+        settings.type === PlayerType.DLNA ? 'connected' : 'idle',
+    );
     const [showPopover, setShowPopover] = useState(false);
     const [devices, setDevices] = useState<DlnaDevice[]>([]);
     const [isLoading, setIsLoading] = useState(false);
-    const [connectedDeviceName, setConnectedDeviceName] = useState('');
+    const [connectedDeviceName, setConnectedDeviceName] = useState(
+        useCastStore.getState().deviceName,
+    );
     const [groupMemberList, setGroupMemberList] = useState<GroupMember[]>([]);
     const [isShiftDown, setIsShiftDown] = useState(false);
     const coordinatorRef = useRef<DlnaDevice | null>(null);
@@ -87,9 +103,8 @@ export const DlnaCastButton = () => {
         return dlnaPlayerListener.rendererDlnaToast(handler);
     }, []);
 
-    useEffect(() => {
-        if (!dlnaPlayerListener) return;
-        const handleGroupState = (_: unknown, state: GroupMember[]) => {
+    const applyGroupState = useCallback(
+        (state: GroupMember[]) => {
             setGroupMemberList(state);
             if (state.length > 1) {
                 setScreen('group');
@@ -98,18 +113,20 @@ export const DlnaCastButton = () => {
                 setScreen('connected');
                 setConnectedDeviceName(state[0].device.name);
                 coordinatorRef.current = state[0].device as DlnaDevice;
-            } else {
-                if (coordinatorRef.current) {
-                    setScreen('connected');
-                    setConnectedDeviceName(coordinatorRef.current.name);
-                    setGroupMemberList([
-                        { device: coordinatorRef.current, isCoordinator: true, volume: 50 },
-                    ]);
-                }
+            } else if (coordinatorRef.current) {
+                setScreen('connected');
+                setConnectedDeviceName(coordinatorRef.current.name);
+                setGroupMemberList([
+                    { device: coordinatorRef.current, isCoordinator: true, volume: 50 },
+                ]);
             }
-        };
-        return dlnaPlayerListener.rendererDlnaGroupState(handleGroupState);
-    }, [t]);
+        },
+        [t],
+    );
+    useEffect(() => {
+        if (!dlnaPlayerListener) return;
+        return dlnaPlayerListener.rendererDlnaGroupState((_, state) => applyGroupState(state));
+    }, [applyGroupState]);
     useEffect(() => {
         if (!dlnaPlayerListener) return;
         const handleDiscoveryUpdate = (_: unknown, updated: DlnaDevice[]) => {
@@ -139,11 +156,11 @@ export const DlnaCastButton = () => {
     const refreshGroupState = useCallback(async () => {
         if (!dlnaPlayer) return;
         try {
-            setGroupMemberList(await dlnaPlayer.getGroupState());
-        } catch {
-            // Catch
+            applyGroupState(await dlnaPlayer.getGroupState());
+        } catch (error) {
+            logger.error('Failed to refresh DLNA group state', { error });
         }
-    }, []);
+    }, [applyGroupState]);
 
     const handleSelect = useCallback(
         async (device: DlnaDevice) => {
@@ -160,6 +177,7 @@ export const DlnaCastButton = () => {
             setScreen('connecting');
             const result = await dlnaPlayer.connect(device);
             if (result.success) {
+                setCastDevice(device.id, device.name);
                 coordinatorRef.current = device;
                 setVolume(result.volume);
                 if (
@@ -206,7 +224,7 @@ export const DlnaCastButton = () => {
                 setScreen('idle');
             }
         },
-        [setSettings, setVolume, settings, volume, t],
+        [setCastDevice, setSettings, setVolume, settings, volume, t],
     );
 
     const handleGroupConfirm = useCallback(
@@ -242,6 +260,7 @@ export const DlnaCastButton = () => {
                     playerHandoff.deviceWasPaused = false;
                 }
             }
+            setCastDevice(coordinator.id, coordinator.name);
             coordinatorRef.current = coordinator;
             setVolume(result.volume);
             setSettings({
@@ -271,7 +290,7 @@ export const DlnaCastButton = () => {
             setConnectedDeviceName(t('dlna.castingToGroup', { count: initialMembers.length }));
             setScreen('group');
         },
-        [setSettings, setVolume, settings, volume, t],
+        [setCastDevice, setSettings, setVolume, settings, volume, t],
     );
 
     const handleExpandGroupConfirm = useCallback(
@@ -331,6 +350,7 @@ export const DlnaCastButton = () => {
         setConnectedDeviceName('');
         setGroupMemberList([]);
         coordinatorRef.current = null;
+        setCastDevice(null, '');
         setShowPopover(false);
         const nextType =
             previousPlayerTypeRef.current === PlayerType.DLNA
@@ -340,27 +360,51 @@ export const DlnaCastButton = () => {
         if (settings.previousLocalVolume !== undefined) setVolume(settings.previousLocalVolume);
         setDevices([]);
         void handleDiscover();
-    }, [setSettings, setVolume, settings, handleDiscover, mediaPause, isShiftDown]);
+    }, [setCastDevice, setSettings, setVolume, settings, handleDiscover, mediaPause, isShiftDown]);
 
     useEffect(() => {
-        if (settings.previousLocalVolume !== undefined) {
-            const typeToRestore =
-                settings.previousPlayerType === PlayerType.DLNA
-                    ? PlayerType.WEB
-                    : (settings.previousPlayerType ?? previousPlayerTypeRef.current);
-            setSettings({
-                playback: {
-                    ...settings,
-                    previousLocalVolume: undefined,
-                    previousPlayerType: undefined,
-                    type: typeToRestore,
-                },
-            });
-        }
+        const previousLocalVolume = settings.previousLocalVolume;
+        let isMounted = true;
+        const initializePlaybackState = async () => {
+            try {
+                const groupState = await dlnaPlayer.getGroupState();
+                if (!isMounted) return;
+                const hasActiveDlnaConnection = groupState.length > 0;
+                if (hasActiveDlnaConnection) applyGroupState(groupState);
+                if (settings.type === PlayerType.DLNA && !hasActiveDlnaConnection) {
+                    setScreen('idle');
+                    setConnectedDeviceName('');
+                }
+                const restorableLocalVolume = getRestorableLocalVolume(
+                    previousLocalVolume,
+                    hasActiveDlnaConnection,
+                );
+                if (restorableLocalVolume === undefined) return;
+                const typeToRestore =
+                    settings.previousPlayerType === PlayerType.DLNA
+                        ? PlayerType.WEB
+                        : (settings.previousPlayerType ?? previousPlayerTypeRef.current);
+                setSettings({
+                    playback: {
+                        ...settings,
+                        previousLocalVolume: undefined,
+                        previousPlayerType: undefined,
+                        type: typeToRestore,
+                    },
+                });
+                setVolume(restorableLocalVolume);
+            } catch (error) {
+                logger.error('Failed to check DLNA connection before restoring playback', {
+                    error,
+                });
+            }
+        };
+        void initializePlaybackState();
+        return () => {
+            isMounted = false;
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    if (!isElectron()) return null;
+    }, [applyGroupState]);
 
     const expandGroupDevices = devices.filter(
         (d) =>
@@ -370,10 +414,19 @@ export const DlnaCastButton = () => {
                 !groupMemberList.some((m) => m.device.id === d.id)),
     );
 
+    if (!isElectron() && !isJellyfinServer(currentServer)) return null;
+
+    const castButtonLabel = isConnected
+        ? screen === 'group'
+            ? t('dlna.castingToGroup', { count: groupMemberList.length })
+            : t('dlna.castingToDevice', { name: connectedDeviceName })
+        : t('dlna.castToDevice');
+
     return (
         <Popover onChange={setShowPopover} opened={showPopover} position="top">
             <Popover.Target>
                 <ActionIcon
+                    aria-label={castButtonLabel}
                     icon="cast"
                     iconProps={{ color: isConnected ? 'primary' : undefined, size: 'lg' }}
                     onClick={(e) => {
@@ -391,11 +444,7 @@ export const DlnaCastButton = () => {
                     }}
                     size="sm"
                     tooltip={{
-                        label: isConnected
-                            ? screen === 'group'
-                                ? t('dlna.castingToGroup', { count: groupMemberList.length })
-                                : t('dlna.castingToDevice', { name: connectedDeviceName })
-                            : t('dlna.castToDevice'),
+                        label: castButtonLabel,
                         openDelay: 0,
                     }}
                     variant="subtle"
@@ -405,7 +454,7 @@ export const DlnaCastButton = () => {
             <Popover.Dropdown
                 onClick={(event) => event.stopPropagation()}
                 p="sm"
-                style={{ minWidth: 340 }}
+                style={{ width: 'min(340px, calc(100vw - 2rem))' }}
             >
                 <Paper p="md" radius="md">
                     {screen === 'connecting' && (
@@ -443,31 +492,32 @@ export const DlnaCastButton = () => {
                             {devices
                                 .filter((d) => d.groupMembers && d.groupMembers.length > 1)
                                 .map((groupDevice) => (
-                                    <div
+                                    <Button
+                                        className={styles['group-device']}
+                                        fullWidth
+                                        justify="flex-start"
                                         key={groupDevice.id}
                                         onClick={() => void handleSelect(groupDevice)}
-                                        style={{
-                                            borderRadius: 6,
-                                            cursor: 'pointer',
-                                            marginBottom: 4,
-                                            padding: '8px 10px',
-                                        }}
+                                        size="xs"
+                                        variant="subtle"
                                     >
-                                        <Text fw={600} size="sm">
-                                            {groupDevice.name}
-                                        </Text>
-                                        {groupDevice.groupMembers!.map((m) => (
-                                            <Text
-                                                c="dimmed"
-                                                fw={m.id === groupDevice.id ? 700 : 400}
-                                                key={m.id}
-                                                size="xs"
-                                                style={{ paddingLeft: 8 }}
-                                            >
-                                                {m.name}
+                                        <Stack align="flex-start" gap={4} w="100%">
+                                            <Text fw={600} size="sm">
+                                                {groupDevice.name}
                                             </Text>
-                                        ))}
-                                    </div>
+                                            {groupDevice.groupMembers!.map((m) => (
+                                                <Text
+                                                    c="dimmed"
+                                                    fw={m.id === groupDevice.id ? 700 : 400}
+                                                    key={m.id}
+                                                    size="xs"
+                                                    style={{ paddingLeft: 8 }}
+                                                >
+                                                    {m.name}
+                                                </Text>
+                                            ))}
+                                        </Stack>
+                                    </Button>
                                 ))}
                             <DeviceList
                                 devices={devices.filter(
@@ -552,11 +602,7 @@ export const DlnaCastButton = () => {
                                     flex={1}
                                     onClick={handleDisconnect}
                                     size="xs"
-                                    style={{
-                                        color: isShiftDown
-                                            ? undefined
-                                            : 'var(--theme-colors-state-error)',
-                                    }}
+                                    style={{ color: 'var(--theme-colors-foreground)' }}
                                     variant="outline"
                                 >
                                     {t('dlna.disconnect')}
@@ -605,9 +651,7 @@ export const DlnaCastButton = () => {
                                                 color="red"
                                                 onClick={() => handleRemoveMember(member.device.id)}
                                                 size="compact-xs"
-                                                style={{
-                                                    color: 'var(--theme-colors-state-error)',
-                                                }}
+                                                style={{ color: 'var(--theme-colors-foreground)' }}
                                                 variant="subtle"
                                             >
                                                 {t('dlna.group.remove')}
@@ -641,11 +685,7 @@ export const DlnaCastButton = () => {
                                     flex={1}
                                     onClick={handleDisconnect}
                                     size="xs"
-                                    style={{
-                                        color: isShiftDown
-                                            ? undefined
-                                            : 'var(--theme-colors-state-error)',
-                                    }}
+                                    style={{ color: 'var(--theme-colors-foreground)' }}
                                     variant="outline"
                                 >
                                     {t('dlna.disconnect')}

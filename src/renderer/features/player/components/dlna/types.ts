@@ -1,12 +1,13 @@
 export interface DlnaDevice {
-    controlUrl: string;
+    controlUrl?: string;
     groupCoordinatorId?: string;
     groupMembers?: DlnaDevice[];
     id: string;
+    isGroupable?: boolean;
     isPair?: boolean;
-    location: string;
+    location?: string;
     name: string;
-    renderingControlUrl: string;
+    renderingControlUrl?: string;
 }
 
 export interface GroupMember {

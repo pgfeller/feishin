@@ -1,0 +1,16 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
+        "rootDir": "src",
+        "outDir": "out",
+        "strict": true,
+        "skipLibCheck": true,
+        "resolveJsonModule": true,
+        "rewriteRelativeImportExtensions": true,
+        "types": ["node"],
+        "lib": ["ES2022", "DOM", "DOM.Iterable"]
+    },
+    "include": ["src/server/**/*.ts", "src/shared/dlna/soap-client.ts"]
+}
