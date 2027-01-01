@@ -4,7 +4,12 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCastStore } from '../casting/cast-store';
-import { CastError, didRendererStop, isAtTrackEnd } from '../casting/cast-types';
+import {
+    CastError,
+    didControlValueChange,
+    didRendererStop,
+    isAtTrackEnd,
+} from '../casting/cast-types';
 import { webDlnaPlayer } from '../casting/dlna-http-adapter';
 import { findPlayIndexForItemId, getNextPlayIndex, getPlayOrder } from '../casting/queue-order';
 
@@ -69,7 +74,9 @@ export function JellyfinCastPlayer() {
     const lastStatusRef = useRef(status);
     const lastRemoteTransportStateRef = useRef<string | undefined>(undefined);
     const lastVolumeRef = useRef<null | number>(null);
+    const lastVolumeDeviceIdRef = useRef<null | string>(null);
     const lastMuteRef = useRef<boolean | undefined>(undefined);
+    const lastMuteDeviceIdRef = useRef<null | string>(null);
     const lastReportedPositionRef = useRef(0);
     const canSeekRef = useRef(true);
     const currentSongIdRef = useRef(currentSong?.id);
@@ -204,16 +211,39 @@ export function JellyfinCastPlayer() {
     }, [currentSong, deviceId, queueVersion, status, transcode, transport, speed, preservePitch]);
 
     useEffect(() => {
-        if (!transport || !deviceId) return;
-        if (lastVolumeRef.current === volume) return;
+        if (!transport) return;
+        if (!deviceId) {
+            lastVolumeRef.current = volume;
+            lastVolumeDeviceIdRef.current = null;
+            return;
+        }
+        const shouldSend = didControlValueChange(
+            lastVolumeRef.current,
+            volume,
+            lastVolumeDeviceIdRef.current !== deviceId,
+        );
+        lastVolumeDeviceIdRef.current = deviceId;
         lastVolumeRef.current = volume;
+        if (!shouldSend) return;
         void runCommand('setVolume', () => transport.setVolume(deviceId, volume));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [volume, deviceId, transport]);
 
     useEffect(() => {
-        if (!transport || !deviceId || lastMuteRef.current === isMuted) return;
+        if (!transport) return;
+        if (!deviceId) {
+            lastMuteRef.current = isMuted;
+            lastMuteDeviceIdRef.current = null;
+            return;
+        }
+        const shouldSend = didControlValueChange(
+            lastMuteRef.current,
+            isMuted,
+            lastMuteDeviceIdRef.current !== deviceId,
+        );
+        lastMuteDeviceIdRef.current = deviceId;
         lastMuteRef.current = isMuted;
+        if (!shouldSend) return;
         void runCommand('mute', () => transport.mute(deviceId, isMuted));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isMuted, deviceId, transport]);

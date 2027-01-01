@@ -81,6 +81,13 @@ export const secondsToTicks = (seconds: number): number =>
 export const ticksToSeconds = (ticks?: null | number): number =>
     ticks ? Math.max(0, ticks / TICKS_PER_SECOND) : 0;
 
+export const didControlValueChange = (
+    previous: boolean | null | number | undefined,
+    current: boolean | number,
+    isNewDevice = false,
+): boolean =>
+    !isNewDevice && previous !== null && previous !== undefined && !Object.is(previous, current);
+
 export const didRendererStop = (previous?: string, current?: string): boolean =>
     (previous === 'PLAYING' || previous === 'TRANSITIONING') && current === 'STOPPED';
 
