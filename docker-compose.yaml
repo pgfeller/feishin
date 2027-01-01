@@ -28,6 +28,7 @@ services:
         profiles: ["dlna"]
         network_mode: host
         restart: unless-stopped
+        command: ["node", "/app/out/server/helper-entrypoint.js"]
         environment:
             SERVER_URL: "${SERVER_URL:-http://host.docker.internal:8096}"
             REMOTE_URL: "${REMOTE_URL:-}"
