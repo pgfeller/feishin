@@ -40,14 +40,19 @@ The shared mobile full-screen player now shows the DLNA cast picker in its
 header and adds a volume slider while DLNA playback is selected. The volume
 slider uses the existing DLNA volume path and has a visible label associated
 with the slider. The cast popover width is capped to the viewport. Electron
-picker reflow was verified on 2027-01-02 at 320, 390, and 1280 CSS px in the
+picker reflow was verified on 2027-01-01 at 320, 390, and 1280 CSS px in the
 loading state; the 320px popover measured 288px wide and the document did not
 overflow. A connected-DLNA mobile volume screenshot and matching web screenshot
-remain pending. The isolated web container returned HTTP 200 but rendered no
-visible content or cast button. Do not connect or start playback solely to
-produce a screenshot.
+remain pending. A fresh unauthenticated context at port 9181 rendered the
+expected "Server required" form, with no console errors; this resolves the
+earlier blank-page observation as a test-context issue rather than a confirmed
+container defect. A retained authenticated 390x844 context rendered the
+full-screen player with only the seek slider visible. It did not establish
+active DLNA playback, so the missing volume row does not confirm a product
+defect. No credentials were entered and no renderer controls were used. Do not
+connect or start playback solely to produce a screenshot.
 
-## Accessibility evidence (2027-01-02, partial)
+## Accessibility evidence (2027-01-01, partial)
 
 - `uxg contrast` measured the DLNA Devices heading at 14.08:1 (`#e1e1e1` on
   `#141414`).
