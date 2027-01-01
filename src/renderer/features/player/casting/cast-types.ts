@@ -84,9 +84,7 @@ export const ticksToSeconds = (ticks?: null | number): number =>
 export const didControlValueChange = (
     previous: boolean | null | number | undefined,
     current: boolean | number,
-    isNewDevice = false,
-): boolean =>
-    !isNewDevice && previous !== null && previous !== undefined && !Object.is(previous, current);
+): boolean => previous !== null && previous !== undefined && !Object.is(previous, current);
 
 export const didRendererStop = (previous?: string, current?: string): boolean =>
     (previous === 'PLAYING' || previous === 'TRANSITIONING') && current === 'STOPPED';

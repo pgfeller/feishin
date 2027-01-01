@@ -95,8 +95,6 @@ describe('core cast player logic', () => {
         it('treats the first observed value as a baseline, not a command', () => {
             assert.equal(didControlValueChange(null, 30), false);
             assert.equal(didControlValueChange(undefined, false), false);
-            assert.equal(didControlValueChange(30, 45, true), false);
-            assert.equal(didControlValueChange(false, true, true), false);
         });
 
         it('returns true only when an observed control value changes', () => {

@@ -74,9 +74,7 @@ export function JellyfinCastPlayer() {
     const lastStatusRef = useRef(status);
     const lastRemoteTransportStateRef = useRef<string | undefined>(undefined);
     const lastVolumeRef = useRef<null | number>(null);
-    const lastVolumeDeviceIdRef = useRef<null | string>(null);
     const lastMuteRef = useRef<boolean | undefined>(undefined);
-    const lastMuteDeviceIdRef = useRef<null | string>(null);
     const lastReportedPositionRef = useRef(0);
     const canSeekRef = useRef(true);
     const currentSongIdRef = useRef(currentSong?.id);
@@ -211,18 +209,8 @@ export function JellyfinCastPlayer() {
     }, [currentSong, deviceId, queueVersion, status, transcode, transport, speed, preservePitch]);
 
     useEffect(() => {
-        if (!transport) return;
-        if (!deviceId) {
-            lastVolumeRef.current = volume;
-            lastVolumeDeviceIdRef.current = null;
-            return;
-        }
-        const shouldSend = didControlValueChange(
-            lastVolumeRef.current,
-            volume,
-            lastVolumeDeviceIdRef.current !== deviceId,
-        );
-        lastVolumeDeviceIdRef.current = deviceId;
+        if (!transport || !deviceId) return;
+        const shouldSend = didControlValueChange(lastVolumeRef.current, volume);
         lastVolumeRef.current = volume;
         if (!shouldSend) return;
         void runCommand('setVolume', () => transport.setVolume(deviceId, volume));
@@ -230,18 +218,8 @@ export function JellyfinCastPlayer() {
     }, [volume, deviceId, transport]);
 
     useEffect(() => {
-        if (!transport) return;
-        if (!deviceId) {
-            lastMuteRef.current = isMuted;
-            lastMuteDeviceIdRef.current = null;
-            return;
-        }
-        const shouldSend = didControlValueChange(
-            lastMuteRef.current,
-            isMuted,
-            lastMuteDeviceIdRef.current !== deviceId,
-        );
-        lastMuteDeviceIdRef.current = deviceId;
+        if (!transport || !deviceId) return;
+        const shouldSend = didControlValueChange(lastMuteRef.current, isMuted);
         lastMuteRef.current = isMuted;
         if (!shouldSend) return;
         void runCommand('mute', () => transport.mute(deviceId, isMuted));
