@@ -98,9 +98,12 @@ renderer endpoints and the helper's topology reader consolidated two Sonos
 entries as stereo pairs. An isolated host-network helper plus localhost-only
 web container then verified authenticated discovery through nginx and the Unix
 socket, and the web picker displayed the pair entry. The Compose helper now
-explicitly runs `node /app/out/server/helper-entrypoint.js`. No renderer
-command, volume change, or playback has been performed; real-device control
-and visual comparison remain unverified.
+explicitly runs `node /app/out/server/helper-entrypoint.js`. A user-assisted
+live check on the selected `Büro (Stereo Pair)` used the web volume slider to
+change the renderer from 12% to 3%, confirmed 3% by state read-back, and
+restored 12%; the renderer remained paused and playback was not started. This
+verifies volume control and read/restore for this pair only. Remaining
+real-device controls and visual comparison remain unverified.
 
 The helper is integrated into the web UI for discovery, selection, playback,
 queue-next setup, group controls, volume, speaker properties, and playback
