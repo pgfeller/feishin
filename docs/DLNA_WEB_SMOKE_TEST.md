@@ -1,6 +1,6 @@
 # DLNA web casting - real-device smoke test
 
-Manual checklist for the web/Docker DLNA path (Jellyfin PlayTo).
+Manual checklist for the web/Docker DLNA path.
 See `docs/adr/0001-dlna-casting-web-client-jellyfin-playto.md` for the
 architecture and known renderer limitations. Run against a Docker-hosted
 Feishin build with a Jellyfin server that has the DLNA plugin enabled and
@@ -8,6 +8,60 @@ at least one renderer on the same LAN.
 
 Record: date, Jellyfin version, DLNA plugin version, Feishin commit,
 renderer make/model, and browser. Re-run when the transport changes.
+
+## Backend parity status
+
+The Node service has mock-covered Jellyfin authentication, configured-server
+allowlisting, bounded SSDP description parsing, SOAP transport, opaque-ID
+discovery, and playback, volume, mute, group, and speaker-property commands.
+The web client now uses the helper for renderer discovery/control and shares
+the Electron cast picker and related controls. Web playback sends current and
+next media URLs through the helper and polls renderer state. The web player uses
+repeat-aware next-URI setup and responds to a renderer stop transition when the
+reported position is at its duration; if timing data is unavailable, it mirrors
+the stop as a pause. Radio, speed processing, some playback handoff behavior,
+and event-equivalent live group updates are still incomplete, so this is not
+full web/Electron parity.
+
+The helper control socket is intentionally not renderer-reachable. The
+separate, explicitly configured media base URL/port and session-bound expiring
+tokens are implemented, including active-stream revocation and concurrency
+bounds. Bounded FFmpeg speed processing is also implemented through that relay
+with process, output-size, and storage limits, plus cancellation and session
+cleanup. A local sample transcode passes, but speed playback is not verified
+with a real renderer. Radio must resolve a trusted provider station ID or use
+a finite operator host allowlist; do not make the helper proxy arbitrary URLs
+supplied by the browser. Visual parity also remains unverified until equivalent
+browser and Electron states are compared at fixed desktop and mobile viewports.
+
+An opt-in `DLNA_MEDIA_BASE_URL` and `DLNA_MEDIA_PORT` now enable a separate
+renderer-facing byte-range media proxy. Set the base URL to an address and
+port the renderer can reach, for example `http://<docker-host-lan-ip>:9192/`,
+and ensure the host firewall allows that port from the trusted LAN. The helper
+uses opaque, expiring, session-bound tokens and fetches only media under the
+authenticated, configured Jellyfin server. Leave the base URL empty to keep
+direct configured-server media URLs. Do not expose the Unix-socket control API
+on TCP. The relay includes bounded FFmpeg speed processing, but has not been
+verified with a real renderer.
+
+Docker builds the API into the Feishin image and can run it as an opt-in
+`dlna-helper` Compose service. On Linux, that service uses host networking for
+SSDP multicast while exposing its HTTP API to nginx only through a shared Unix
+socket. Configure `SERVER_URL` and `REMOTE_URL` in the Compose environment;
+the helper only authenticates against those configured origins. Enable it with
+`docker compose --profile dlna up`.
+
+The host-network multicast topology has not been verified against a real
+renderer. Docker Desktop host networking requires separate opt-in and its SSDP
+multicast behavior is unverified. Record the exact engine, host OS, and network
+configuration when running the discovery checklist below. Mock tests do not
+satisfy this live gate.
+
+A local container smoke check verified that nginx starts before the optional
+helper, serves the web root, proxies an authenticated-route validation request
+through the shared Unix socket, and that stopping the helper removes the
+socket. The web production build also passed with a 4 GiB Node heap. Neither
+check attempted SSDP discovery or renderer control.
 
 ## Setup
 

@@ -1,13 +1,18 @@
+import type { QueueSong } from '/@/shared/types/domain-types';
+
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCastStore } from '../casting/cast-store';
-import { getCastTransport } from '../casting/cast-transport';
-import { CastError } from '../casting/cast-types';
-import { findPlayIndexForItemId, getPlayOrder } from '../casting/queue-order';
+import { CastError, didRendererStop, isAtTrackEnd } from '../casting/cast-types';
+import { webDlnaPlayer } from '../casting/dlna-http-adapter';
+import { findPlayIndexForItemId, getNextPlayIndex, getPlayOrder } from '../casting/queue-order';
 
+import { api } from '/@/renderer/api';
+import { getSongUrl } from '/@/renderer/features/player/audio-player/hooks/use-stream-url';
 import {
     useAuthStore,
+    usePlaybackSettings,
     usePlayerActions,
     usePlayerData,
     usePlayerMuted,
@@ -17,35 +22,62 @@ import {
 import { subscribePlayerProgress, usePlayerProgress } from '/@/renderer/store/timestamp.store';
 import { logger } from '/@/renderer/utils/logger';
 import { toast } from '/@/shared/components/toast/toast';
+import { LibraryItem } from '/@/shared/types/domain-types';
 import { PlayerStatus } from '/@/shared/types/types';
 
 const POLL_INTERVAL_MS = 2000;
 const SEEK_TOLERANCE_SECONDS = 1.5;
+const MIME_TYPES: Record<string, string> = {
+    aac: 'audio/aac',
+    flac: 'audio/flac',
+    m4a: 'audio/mp4',
+    mp3: 'audio/mpeg',
+    mp4: 'audio/mp4',
+    ogg: 'audio/ogg',
+    opus: 'audio/ogg; codecs=opus',
+    wav: 'audio/wav',
+};
 
 export function JellyfinCastPlayer() {
     const { t } = useTranslation();
     const deviceId = useCastStore((state) => state.deviceId);
     const { currentSong, status } = usePlayerData();
-    const { mediaPause, mediaPlayByIndex, setTimestamp } = usePlayerActions();
+    const { preservePitch, transcode } = usePlaybackSettings();
+    const { mediaAutoNext, mediaPause, mediaPlayByIndex, setTimestamp } = usePlayerActions();
     const isMuted = usePlayerMuted();
     const volume = usePlayerVolume();
     const timestamp = usePlayerProgress();
+    const speed = usePlayerStoreBase((state) => state.player.speed || 1);
 
-    // Subscribe to server identity so the Jellyfin gate re-evaluates on
-    // server switch. The request fn reads the current server per request,
-    // so recomputing the transport here is cheap and always fresh.
+    // Re-render when the authenticated server changes so the DLNA adapter
+    // can bind its session to the new server.
     useAuthStore((state) => `${state.currentServer?.id ?? ''}:${state.currentServer?.type ?? ''}`);
-    const transport = getCastTransport();
+    const transport = webDlnaPlayer;
+    const queueVersion = usePlayerStoreBase((state) =>
+        JSON.stringify({
+            default: state.queue.default,
+            repeat: state.player.repeat,
+            shuffle: state.player.shuffle,
+            shuffled: state.queue.shuffled,
+        }),
+    );
 
     const lastSentQueueKeyRef = useRef<string>('');
+    const queueGenerationRef = useRef(0);
+    const currentPlayCommandRef = useRef<Promise<void>>(Promise.resolve());
+    const nextUriCommandRef = useRef<Promise<void>>(Promise.resolve());
     const lastStatusRef = useRef(status);
-    const lastVolumeRef = useRef<string>('');
+    const lastRemoteTransportStateRef = useRef<string | undefined>(undefined);
+    const lastVolumeRef = useRef<null | number>(null);
+    const lastMuteRef = useRef<boolean | undefined>(undefined);
     const lastReportedPositionRef = useRef(0);
     const canSeekRef = useRef(true);
     const currentSongIdRef = useRef(currentSong?.id);
     currentSongIdRef.current = currentSong?.id;
+    const currentSongUniqueIdRef = useRef(currentSong?._uniqueId);
+    currentSongUniqueIdRef.current = currentSong?._uniqueId;
 
-    const runCommand = async (label: string, fn: () => Promise<void>) => {
+    const runCommand = async (label: string, fn: () => Promise<unknown>) => {
         if (!transport || !deviceId) return;
         try {
             await fn();
@@ -64,6 +96,10 @@ export function JellyfinCastPlayer() {
 
     useEffect(() => {
         lastSentQueueKeyRef.current = '';
+        lastRemoteTransportStateRef.current = undefined;
+        lastVolumeRef.current = null;
+        lastMuteRef.current = undefined;
+        queueGenerationRef.current += 1;
     }, [deviceId]);
 
     useEffect(() => {
@@ -75,7 +111,9 @@ export function JellyfinCastPlayer() {
             // Resume with Unpause only if a queue was already sent to this
             // device; otherwise fall through and send PlayNow.
             if (previousStatus === PlayerStatus.PAUSED && lastSentQueueKeyRef.current !== '') {
-                void runCommand('play', () => transport.play(deviceId));
+                const playCommand = runCommand('play', () => transport.play(deviceId));
+                currentPlayCommandRef.current = playCommand;
+                void playCommand;
                 return;
             }
             const order = getPlayOrder({
@@ -86,33 +124,99 @@ export function JellyfinCastPlayer() {
             });
             const startIndex = order.findIndex((song) => song._uniqueId === currentSong._uniqueId);
             if (startIndex === -1) return;
-            const queueKey = `${currentSong._uniqueId}:${previousStatus === PlayerStatus.PLAYING ? 'track' : 'status'}`;
+            const queueKey = `${currentSong._uniqueId}:${previousStatus === PlayerStatus.PLAYING ? 'track' : 'status'}:${speed}:${preservePitch}`;
             if (lastSentQueueKeyRef.current === queueKey) return;
             lastSentQueueKeyRef.current = queueKey;
-            void runCommand('playQueue', () =>
-                transport.playQueue(
-                    deviceId,
-                    order.map((song) => song.id),
-                    startIndex,
-                    timestamp,
-                ),
-            );
+            const generation = ++queueGenerationRef.current;
+            const playCommand = runCommand('playQueue', async () => {
+                const queueSongs = usePlayerStoreBase.getState().queue.songs;
+                const current = queueSongs[order[startIndex]._uniqueId];
+                if (!current) throw new Error('Current DLNA queue item is unavailable');
+                const currentTrack = await getDlnaTrack(current, transcode);
+                if (generation !== queueGenerationRef.current) return;
+                await transport.setUri(deviceId, currentTrack.url, currentTrack.metadata, {
+                    preservePitch,
+                    speed,
+                });
+                await transport.play(deviceId);
+                if (timestamp > 0) {
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                    if (generation !== queueGenerationRef.current) return;
+                    await transport.seek(deviceId, timestamp / speed);
+                }
+            });
+            currentPlayCommandRef.current = playCommand;
+            void playCommand;
         } else if (status === PlayerStatus.PAUSED && previousStatus === PlayerStatus.PLAYING) {
             void runCommand('pause', () => transport.pause(deviceId));
         } else if (status === PlayerStatus.STOPPED && previousStatus !== PlayerStatus.STOPPED) {
             void runCommand('stop', () => transport.stop(deviceId));
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [status, currentSong, deviceId, transport]);
+    }, [status, currentSong, deviceId, transport, transcode, speed, preservePitch]);
+
+    useEffect(() => {
+        if (!transport || !deviceId || status !== PlayerStatus.PLAYING || !currentSong) return;
+        let cancelled = false;
+        const generation = queueGenerationRef.current;
+        const updateNextUri = async () => {
+            await currentPlayCommandRef.current;
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            if (cancelled || generation !== queueGenerationRef.current) return;
+
+            const state = usePlayerStoreBase.getState();
+            const order = getPlayOrder({
+                default: state.queue.default,
+                shuffle: state.player.shuffle,
+                shuffled: state.queue.shuffled,
+                songs: state.queue.songs,
+            });
+            const currentIndex = order.findIndex(
+                (song) => song._uniqueId === currentSong._uniqueId,
+            );
+            const nextIndex =
+                currentIndex === -1
+                    ? -1
+                    : getNextPlayIndex(currentIndex, order.length, state.player.repeat);
+            const next =
+                nextIndex === -1 ? undefined : state.queue.songs[order[nextIndex]._uniqueId];
+            if (!next) {
+                await transport.clearNextUri(deviceId);
+                return;
+            }
+
+            const nextTrack = await getDlnaTrack(next, transcode);
+            if (cancelled || generation !== queueGenerationRef.current) return;
+            await transport.setNextUri(deviceId, nextTrack.url, nextTrack.metadata, {
+                preservePitch,
+                speed,
+            });
+        };
+        const nextUriCommand = nextUriCommandRef.current.then(() =>
+            runCommand('updateNextUri', updateNextUri),
+        );
+        nextUriCommandRef.current = nextUriCommand;
+        void nextUriCommand;
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSong, deviceId, queueVersion, status, transcode, transport, speed, preservePitch]);
 
     useEffect(() => {
         if (!transport || !deviceId) return;
-        const volumeKey = isMuted ? 'muted' : String(volume);
-        if (lastVolumeRef.current === volumeKey) return;
-        lastVolumeRef.current = volumeKey;
-        void runCommand('setVolume', () => transport.setVolume(deviceId, isMuted ? 0 : volume));
+        if (lastVolumeRef.current === volume) return;
+        lastVolumeRef.current = volume;
+        void runCommand('setVolume', () => transport.setVolume(deviceId, volume));
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [volume, isMuted, deviceId, transport]);
+    }, [volume, deviceId, transport]);
+
+    useEffect(() => {
+        if (!transport || !deviceId || lastMuteRef.current === isMuted) return;
+        lastMuteRef.current = isMuted;
+        void runCommand('mute', () => transport.mute(deviceId, isMuted));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isMuted, deviceId, transport]);
 
     useEffect(() => {
         if (!transport || !deviceId) return;
@@ -131,10 +235,10 @@ export function JellyfinCastPlayer() {
                 return;
             }
             lastReportedPositionRef.current = nextTimestamp;
-            void runCommand('seek', () => transport.seek(deviceId, nextTimestamp));
+            void runCommand('seek', () => transport.seek(deviceId, nextTimestamp / speed));
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [deviceId, transport]);
+    }, [deviceId, transport, speed]);
 
     useEffect(() => {
         if (!transport || !deviceId) return;
@@ -143,9 +247,46 @@ export function JellyfinCastPlayer() {
             try {
                 const state = await transport.getState(deviceId);
                 if (cancelled) return;
+                const previousRemoteState = lastRemoteTransportStateRef.current;
+                lastRemoteTransportStateRef.current = state.transportState;
                 canSeekRef.current = state.canSeek;
-                lastReportedPositionRef.current = state.positionSeconds;
-                setTimestamp(state.positionSeconds);
+                const sourcePositionSeconds = state.positionSeconds * speed;
+                const sourceDurationSeconds = (state.durationSeconds ?? 0) * speed;
+                lastReportedPositionRef.current = sourcePositionSeconds;
+                setTimestamp(sourcePositionSeconds);
+                if (
+                    didRendererStop(previousRemoteState, state.transportState) &&
+                    usePlayerStoreBase.getState().player.status === PlayerStatus.PLAYING
+                ) {
+                    if (isAtTrackEnd(sourcePositionSeconds, sourceDurationSeconds)) {
+                        const nextPlayerData = mediaAutoNext();
+                        const repeatedSong = nextPlayerData.currentSong;
+                        if (
+                            repeatedSong?._uniqueId === currentSongUniqueIdRef.current &&
+                            nextPlayerData.status === PlayerStatus.PLAYING &&
+                            repeatedSong
+                        ) {
+                            const generation = ++queueGenerationRef.current;
+                            void runCommand('repeatTrack', async () => {
+                                const track = await getDlnaTrack(repeatedSong, transcode);
+                                if (generation !== queueGenerationRef.current) return;
+                                await transport.setUri(deviceId, track.url, track.metadata, {
+                                    preservePitch,
+                                    speed,
+                                });
+                                await transport.play(deviceId);
+                                await new Promise((resolve) => setTimeout(resolve, 1000));
+                                if (generation !== queueGenerationRef.current) return;
+                                await transport.setNextUri(deviceId, track.url, track.metadata, {
+                                    preservePitch,
+                                    speed,
+                                });
+                            });
+                        }
+                    } else {
+                        mediaPause();
+                    }
+                }
                 if (
                     state.isPaused &&
                     usePlayerStoreBase.getState().player.status === PlayerStatus.PLAYING
@@ -182,7 +323,62 @@ export function JellyfinCastPlayer() {
             clearInterval(interval);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [deviceId, transport]);
+    }, [
+        currentSong,
+        deviceId,
+        mediaAutoNext,
+        mediaPause,
+        preservePitch,
+        speed,
+        transcode,
+        transport,
+    ]);
 
     return null;
+}
+
+async function getDlnaTrack(
+    song: QueueSong,
+    transcode: ReturnType<typeof usePlaybackSettings>['transcode'],
+) {
+    const audio = song as QueueSong & { contentType?: null | string; suffix?: null | string };
+    const isUnsupportedCodec =
+        audio.suffix?.toLowerCase() === 'ogg' ||
+        audio.suffix?.toLowerCase() === 'opus' ||
+        audio.contentType?.toLowerCase().includes('ogg') ||
+        audio.contentType?.toLowerCase().includes('opus');
+    const config = isUnsupportedCodec ? { ...transcode, enabled: true, format: 'mp3' } : transcode;
+    const url = await getSongUrl(song, config, undefined, true);
+    if (!url) throw new Error(`Could not create a DLNA stream for "${song.name}"`);
+
+    let albumArtUrl: string | undefined;
+    try {
+        albumArtUrl =
+            api.controller.getImageUrl({
+                apiClientProps: { serverId: song._serverId },
+                query: {
+                    id: song.albumId || song.id,
+                    itemType: LibraryItem.ALBUM,
+                    size: 600,
+                },
+            }) || undefined;
+    } catch {
+        // Album art is optional for renderer playback.
+    }
+
+    return {
+        metadata: {
+            albumArtUrl,
+            albumName: song.album || undefined,
+            artistName: song.artistName || song.artists?.[0]?.name || undefined,
+            duration: song.duration ? song.duration / 1000 : undefined,
+            mimeType: isUnsupportedCodec
+                ? 'audio/mpeg'
+                : audio.contentType?.startsWith('audio/')
+                  ? audio.contentType.split(';')[0]
+                  : MIME_TYPES[audio.suffix?.toLowerCase() ?? ''] || 'audio/mpeg',
+            title: song.name,
+        },
+        url,
+    };
 }

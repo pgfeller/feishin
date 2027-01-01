@@ -1,84 +1,114 @@
-# 0001. DLNA casting in the Docker/web client via Jellyfin PlayTo
+# 0001. DLNA casting in the Docker/web client
 
 - Status: Accepted
-- Date: 2026-12-27
+- Date: 2026-12-30
 - Issue: pgfeller/feishin#13
 
 ## Context
 
-DLNA casting is Electron-only: SSDP discovery and SOAP control run in the
-Electron main process behind `window.api.dlnaPlayer`, and the cast control is
-hidden when `isElectron()` is false. The official Docker image serves the
-static web build with nginx, so no multicast-enabled service exists there.
+Electron performs SSDP discovery and SOAP renderer control in the main
+process behind `window.api.dlnaPlayer`. The Docker image serves the web build
+with nginx. Browsers cannot perform general SSDP multicast and may not send
+SOAP requests to renderer endpoints because of browser networking and CORS
+restrictions. Jellyfin PlayTo provides a useful but incomplete web path; it
+does not expose the Electron-specific queue, group, radio, speaker-property,
+and speed capabilities.
 
 ## Decision
 
-Use Jellyfin server-side DLNA (PlayTo) from the browser. The browser talks
-only to Jellyfin, using the existing per-user Jellyfin credential; Jellyfin
-performs discovery and renderer control. No standalone Node DLNA backend, no
-admin token, and no unauthenticated LAN API are added.
+Use an authenticated Node DLNA helper as the web client's renderer transport.
+The helper performs SSDP and SOAP outside the browser. The browser calls only
+same-origin HTTP control routes; the helper's control API exposes no TCP
+listener. The optional renderer media listener is configured separately via
+`DLNA_MEDIA_BASE_URL`, `DLNA_MEDIA_PORT`, and `DLNA_MEDIA_BIND` (default
+`0.0.0.0`); operators must firewall it to the trusted LAN.
 
-Transport, in `src/renderer/features/player/casting/`:
+In the documented Linux Docker Compose deployment:
 
-- `CastTransport` abstraction (list devices, play queue, play/pause/stop,
-  seek, volume, mute, next/previous, state sync).
-- `JellyfinPlayToTransport` implementation on Jellyfin session APIs:
-  `GET /Sessions` for discovery (filtered client-side to `Client` "DLNA"
-  with `SupportsMediaControl` not explicitly false) and state,
-  `POST /Sessions/{sessionId}/Playing` (`PlayNow` with `itemIds` and
-  `startIndex`), and `POST /Sessions/{sessionId}/Playing/{command}` for
-  Stop/Pause/Unpause/Seek/NextTrack/PreviousTrack. Volume uses the general
-  command `SetVolume` and mute uses `Mute`/`Unmute`.
-- Electron DLNA (SSDP/SOAP) is unchanged and remains the desktop path.
+- Keep nginx in the normal bridge-networked Feishin service.
+- Run the helper as an opt-in `dlna` profile service with host networking, so
+  it can reach SSDP multicast on the host LAN.
+- Share `/run/dlna/api.sock` between the services. The helper listens on the
+  Unix socket and nginx proxies `/api/dlna/` to it.
+- Configure the same operator-owned `SERVER_URL` and `REMOTE_URL` for the
+  web service and helper. The backend accepts only those configured origins.
+- Do not publish a TCP port for the helper. Docker Desktop and other
+  non-Linux modes are not supported for DLNA until multicast is verified.
 
-Queue ownership: Feishin's player store remains the source of truth for the
-queue and current index. On track change the web engine re-sends the whole
-play order with `PlayNow` and `startIndex`, so Jellyfin owns only the
-renderer-side queue. End-of-queue stops on the renderer; Feishin does not
-wrap around unless repeat is set in the store.
+The backend authenticates the signed-in Jellyfin user against the configured
+server, issues an opaque in-memory session cookie, and scopes discovered
+opaque device IDs to that session. It does not expose credentials, renderer
+control URLs, service URLs, or signed stream URLs to the browser. The renderer
+may receive media URLs that are validated as belonging to the configured
+server.
 
-Reload / reconnect: Jellyfin sessions persist server-side. On reload the
-picker re-lists sessions; if the previously selected device is still
-controllable, the user can re-select it and playback resumes from the
-store's current position. Browser close: Jellyfin keeps the renderer
-playing; Feishin does not stop the device on unload, matching the Electron
-passive-disconnect behaviour.
+The web player store remains the source of truth for queue order and current
+track. The renderer receives current and next media URLs through the helper;
+the helper does not own Feishin's user queue. The web client polls renderer
+state and reflects it into the player store. Closing the browser must not stop
+renderer playback. Restarting the helper invalidates in-memory sessions and
+requires web reauthentication and rediscovery.
 
-Concurrent controllers: Jellyfin arbitrates by `controllingUserId`. The
-last controller wins; Feishin polls `GET /Sessions` and mirrors the
-renderer-reported `NowPlayingItem` and `PlayState` into the player store.
-If another client takes over, the poll detects a different current item
-and Feishin follows the renderer.
+Electron remains on its existing IPC and local SSDP/SOAP path. The web client
+now uses the helper for its shared cast picker, playback, group controls,
+volume, speaker properties, and speed changes. This is intentionally a partial
+integration, not full parity: radio playback, all
+handoff/end-of-queue behavior, live event-equivalent updates, and visual E2E
+comparison remain outstanding. Keep the helper path as the web transport;
+do not fall back to a second Jellyfin PlayTo control path.
 
-Security: only the signed-in user's credential is used (the full
-`MediaBrowser ... Token="..."` Authorization header, as elsewhere in the
-client). `controllableByUserId` is not user-scoped for user-less DLNA
-sessions, so the client-side filter above is the only isolation and
-controlling another user's renderer session remains possible where
-Jellyfin's shared-device policy allows it. Renderer URLs, stream URLs,
-and device control URLs are never exposed to the browser; Jellyfin
-resolves them server-side.
+The helper architecture can support the remaining media features, but its
+current Unix-socket control API is not a renderer-accessible media endpoint.
+An optional separate media listener now provides byte-range streaming through
+opaque expiring tokens bound to one authenticated session and one
+configured-server source URL. Operators must configure a renderer-reachable
+`DLNA_MEDIA_BASE_URL` and matching `DLNA_MEDIA_PORT`; the control API remains
+Unix-socket-only. The relay also supports helper-side FFmpeg speed processing, bounded by job
+count, runtime, output size, and retained storage. Jobs read configured-server
+media through a session-bound media token, return a second opaque file token
+for renderer playback, and cancel on supersession, stop, session revocation,
+or helper shutdown. A local FFmpeg integration test covers the transcode and
+file relay; actual renderer playback remains unverified.
+Radio requires a trusted station identifier resolved through an authenticated
+provider or an explicit finite host allowlist. Never relax the server media
+URL check to accept arbitrary browser-provided radio URLs. If the supported
+Jellyfin deployment has no trusted station catalog, radio is not supported
+there until a source policy is designed and verified.
 
-## Known limitations (hardware-unverified)
+Visual parity is plausible because the cast picker and control components are
+shared, but reuse is not proof: compare matching browser and Electron states at
+fixed desktop and mobile viewports before claiming parity. Hardware-specific
+UPnP limitations remain runtime capability differences, not grounds to claim
+the feature is fully verified.
 
-Prior spike (Jellyfin 12.4.0, DLNA plugin 14.0.0.0, Sonos-class renderers)
-found Seek and Pause to be no-ops on the tested renderer and direct/transcoded
-Seek returning 204 without seeking. Those findings are flagged for
-re-validation on real hardware; this implementation surfaces unsupported or
-failed operations as errors/toasts instead of assuming success, and
-`PlayState.CanSeek` is honoured for seek capability. `SetVolume` uses the
-live-proven encoding `{"Name":"SetVolume","Arguments":{"Volume":"<0-100>"}}`
-(Volume key, string value; verified 204 on Jellyfin 12.4.0, volume
-read-back unreliable - fire-and-forget). `controllableByUserId` is not
-user-scoped for user-less DLNA sessions, so devices are additionally
-filtered client-side to `Client` "DLNA" with `SupportsMediaControl` not
-explicitly false. Real-device smoke testing of this client build is still
-required before it is considered proven.
+## Verification status
+
+Mock tests cover configured-server authentication, session isolation,
+discovery parsing, SOAP transport, basic playback commands, and rejection
+paths. A local Docker image build, Compose configuration check, nginx health
+check, same-origin request through the Unix socket, and graceful helper
+shutdown with socket cleanup have passed. These checks do not prove SSDP
+multicast or renderer control. Live credentials, Docker-to-renderer discovery,
+and real-device behavior remain unverified.
+
+The helper is integrated into the web UI for discovery, selection, playback,
+queue-next setup, group controls, volume, speaker properties, and playback
+speed processing. Automated tests, a local FFmpeg media-relay integration test,
+and a production web build pass locally, with the web build requiring a 4 GiB
+Node heap in this environment. Radio, some playback handoff/end-of-queue
+behavior, live event-equivalent updates, matched visual E2E tests, and all
+live credential/multicast/renderer checks remain incomplete. The helper-based
+design has no inherent browser restriction preventing parity; the media
+listener and speed transcode are implemented but not yet verified with a
+renderer. Safe radio source resolution and live multicast checks remain open.
 
 ## Consequences
 
-- Web casting works only for Jellyfin servers with the DLNA plugin enabled;
-  Navidrome/Subsonic web users still see no cast control.
-- Grouping, speaker properties, and speed controls are Electron-only.
-- `PlayerType.DLNA` is reused in the web build; `audio-players` renders the
-  Jellyfin cast engine instead of the Electron engine when `!isElectron()`.
+- Full web DLNA requires the helper profile and a Linux Docker Engine host
+  whose host network can reach the renderer multicast domain.
+- Web DLNA is scoped to Jellyfin until another server type has a proven,
+  user-scoped authentication design.
+- Renderer capabilities vary. Unsupported controls must surface explicit
+  capability or operation errors rather than report success.
+- The Compose and Docker checks validate the process boundary only; the
+  deployment and renderer smoke checklist remains a release gate.

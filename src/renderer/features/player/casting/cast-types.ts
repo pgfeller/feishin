@@ -12,11 +12,13 @@ export type CastErrorKind = 'network' | 'notFound' | 'unauthorized' | 'unknown' 
 
 export interface CastPlaybackState {
     canSeek: boolean;
+    durationSeconds?: number;
     isMuted: boolean;
     isPaused: boolean;
     /** Jellyfin item id of the track the renderer reports as playing. */
     nowPlayingItemId?: string;
     positionSeconds: number;
+    transportState?: string;
     volumeLevel?: number;
 }
 
@@ -79,6 +81,12 @@ export const secondsToTicks = (seconds: number): number =>
 export const ticksToSeconds = (ticks?: null | number): number =>
     ticks ? Math.max(0, ticks / TICKS_PER_SECOND) : 0;
 
-/** Web DLNA casting is only available against Jellyfin (PlayTo sessions). */
+export const didRendererStop = (previous?: string, current?: string): boolean =>
+    (previous === 'PLAYING' || previous === 'TRANSITIONING') && current === 'STOPPED';
+
+export const isAtTrackEnd = (positionSeconds: number, durationSeconds: number): boolean =>
+    durationSeconds > 0 && positionSeconds >= durationSeconds - 1.5;
+
+/** Web DLNA casting is only available against Jellyfin. */
 export const isJellyfinServer = (server: null | { type?: string }): boolean =>
     server?.type === 'jellyfin';

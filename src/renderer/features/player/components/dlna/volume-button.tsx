@@ -4,6 +4,7 @@ import isElectron from 'is-electron';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { webDlnaPlayer } from '../../casting/dlna-http-adapter';
 import styles from './volume-button.module.css';
 
 import { CustomPlayerbarSlider } from '/@/renderer/features/player/components/playerbar-slider';
@@ -16,6 +17,7 @@ import {
     useVolumeWheelStep,
     useVolumeWidth,
 } from '/@/renderer/store';
+import { logger } from '/@/renderer/utils/logger';
 import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 import { Paper } from '/@/shared/components/paper/paper';
 import { Text } from '/@/shared/components/text/text';
@@ -23,7 +25,7 @@ import { useMediaQuery } from '/@/shared/hooks/use-media-query';
 import { useThrottledCallback } from '/@/shared/hooks/use-throttled-callback';
 import { useThrottledValue } from '/@/shared/hooks/use-throttled-value';
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
+const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : webDlnaPlayer;
 const dlnaPlayerListener = isElectron() ? window.api.dlnaPlayerListener : null;
 const ipc = isElectron() ? window.api.ipc : null;
 
@@ -147,7 +149,7 @@ export const DlnaVolumeButton = () => {
     }, []);
 
     useEffect(() => {
-        if (!dlnaPlayer || !dlnaPlayerListener) return;
+        if (!dlnaPlayer) return;
 
         const setGroupState = (state: DlnaGroupMember[]) => {
             groupMembersRef.current = state;
@@ -170,14 +172,23 @@ export const DlnaVolumeButton = () => {
                 return next;
             });
         };
-        const unsubscribeGroupState = dlnaPlayerListener.rendererDlnaGroupState(handleGroupState);
+        const unsubscribeGroupState = dlnaPlayerListener?.rendererDlnaGroupState(handleGroupState);
         const unsubscribeMemberVolume =
-            dlnaPlayerListener.rendererDlnaGroupMemberVolume(handleMemberVolume);
-        void dlnaPlayer.getGroupState().then(setGroupState);
+            dlnaPlayerListener?.rendererDlnaGroupMemberVolume(handleMemberVolume);
+        const refreshGroupState = () =>
+            void dlnaPlayer
+                .getGroupState()
+                .then(setGroupState)
+                .catch((error) => {
+                    logger.warn('DLNA group volume state refresh failed', error);
+                });
+        refreshGroupState();
+        const interval = dlnaPlayerListener ? undefined : setInterval(refreshGroupState, 2000);
 
         return () => {
-            unsubscribeGroupState();
-            unsubscribeMemberVolume();
+            unsubscribeGroupState?.();
+            unsubscribeMemberVolume?.();
+            if (interval) clearInterval(interval);
         };
     }, []);
 
@@ -202,11 +213,19 @@ export const DlnaVolumeButton = () => {
 
     const handleMuteToggle = useCallback((deviceId: string, nextMuted: boolean) => {
         setMemberMutes((current) => ({ ...current, [deviceId]: nextMuted }));
-        ipc?.send('dlna-group-member-mute', { deviceId, muted: nextMuted });
+        if (ipc) {
+            ipc.send('dlna-group-member-mute', { deviceId, muted: nextMuted });
+        } else {
+            void Promise.resolve(dlnaPlayer?.setGroupMemberMute(deviceId, nextMuted)).catch(
+                (error) => logger.error('DLNA group member mute failed', error),
+            );
+        }
     }, []);
 
     const handleMemberVolume = useCallback((deviceId: string, nextVolume: number) => {
-        void dlnaPlayer?.setGroupMemberVolume(deviceId, nextVolume);
+        void Promise.resolve(dlnaPlayer?.setGroupMemberVolume(deviceId, nextVolume)).catch(
+            (error) => logger.error('DLNA group member volume failed', error),
+        );
         setGroupMembers((current) => {
             const next = current.map((member) =>
                 member.device.id === deviceId ? { ...member, volume: nextVolume } : member,
@@ -296,10 +315,7 @@ export const DlnaVolumeButton = () => {
                             if (showGroupVolumePanel && !isShiftDown) {
                                 const nextMutes = Object.fromEntries(
                                     nonCoordinators.map((member) => {
-                                        ipc?.send('dlna-group-member-mute', {
-                                            deviceId: member.device.id,
-                                            muted: nextMuted,
-                                        });
+                                        handleMuteToggle(member.device.id, nextMuted);
                                         return [member.device.id, nextMuted];
                                     }),
                                 );

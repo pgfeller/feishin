@@ -26,6 +26,13 @@ export function findPlayIndexForItemId(
     return order.findIndex((song) => song.id === itemId && song._uniqueId !== currentUniqueId);
 }
 
+export function getNextPlayIndex(index: number, length: number, repeat: string): number {
+    if (length <= 0 || index < 0 || index >= length) return -1;
+    if (repeat === 'one') return index;
+    if (index + 1 < length) return index + 1;
+    return repeat === 'all' ? 0 : -1;
+}
+
 /**
  * Play order for the current queue. When shuffle is on, `shuffled` holds
  * indexes into the default order. Mirrors the order `mediaPlayByIndex`

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { CastError, isJellyfinServer, secondsToTicks, ticksToSeconds } from './cast-types.ts';
+import {
+    CastError,
+    didRendererStop,
+    isAtTrackEnd,
+    isJellyfinServer,
+    secondsToTicks,
+    ticksToSeconds,
+} from './cast-types.ts';
 import {
     buildGeneralCommandRequest,
     buildPlayQueueRequest,
@@ -70,6 +77,24 @@ describe('core cast player logic', () => {
             assert.equal(isJellyfinServer({ type: 'navidrome' }), false);
             assert.equal(isJellyfinServer(null), false);
             assert.equal(isJellyfinServer({}), false);
+        });
+    });
+
+    describe('didRendererStop', () => {
+        it('detects only a transition from active playback to stopped', () => {
+            assert.equal(didRendererStop('PLAYING', 'STOPPED'), true);
+            assert.equal(didRendererStop('TRANSITIONING', 'STOPPED'), true);
+            assert.equal(didRendererStop('PAUSED_PLAYBACK', 'STOPPED'), false);
+            assert.equal(didRendererStop(undefined, 'STOPPED'), false);
+            assert.equal(didRendererStop('PLAYING', 'PAUSED_PLAYBACK'), false);
+        });
+    });
+
+    describe('isAtTrackEnd', () => {
+        it('requires a valid duration and a position within the end tolerance', () => {
+            assert.equal(isAtTrackEnd(58.5, 60), true);
+            assert.equal(isAtTrackEnd(58, 60), false);
+            assert.equal(isAtTrackEnd(0, 0), false);
         });
     });
 

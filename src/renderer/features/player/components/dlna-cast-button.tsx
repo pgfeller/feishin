@@ -5,12 +5,15 @@ import { useTranslation } from 'react-i18next';
 import type { DlnaDevice, GroupMember } from './dlna/types';
 
 import { playerHandoff } from '../audio-player/engine/player-handoff';
+import { useCastStore } from '../casting/cast-store';
+import { isJellyfinServer } from '../casting/cast-types';
+import { webDlnaPlayer } from '../casting/dlna-http-adapter';
 
 import { DeviceList } from '/@/renderer/features/player/components/dlna/device-list';
 import { GroupBuilder } from '/@/renderer/features/player/components/dlna/group-builder';
 import { SpeakerPropertiesButton } from '/@/renderer/features/player/components/dlna/speaker-properties-button';
-import { WebCastButton } from '/@/renderer/features/player/components/web-cast-button';
 import {
+    useCurrentServer,
     usePlaybackSettings,
     usePlayerActions,
     usePlayerStore,
@@ -29,13 +32,15 @@ import { Text } from '/@/shared/components/text/text';
 import { toast } from '/@/shared/components/toast/toast';
 import { PlayerStatus, PlayerType } from '/@/shared/types/types';
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
+const dlnaPlayer = isElectron()
+    ? (window.api.dlnaPlayer as unknown as typeof webDlnaPlayer)
+    : webDlnaPlayer;
 const dlnaPlayerListener = isElectron() ? window.api.dlnaPlayerListener : null;
 
 type Screen = 'connected' | 'connecting' | 'expand-group' | 'group' | 'group-build' | 'idle';
 
 function isSonosDevice(device: DlnaDevice): boolean {
-    return device.id.toUpperCase().includes('RINCON');
+    return Boolean(device.isGroupable) || device.id.toUpperCase().includes('RINCON');
 }
 
 export const DlnaCastButton = () => {
@@ -44,6 +49,8 @@ export const DlnaCastButton = () => {
     const { mediaPause, setVolume } = usePlayerActions();
     const volume = usePlayerVolume();
     const settings = usePlaybackSettings();
+    const currentServer = useCurrentServer();
+    const setCastDevice = useCastStore((state) => state.setDevice);
 
     const [screen, setScreen] = useState<Screen>('idle');
     const [showPopover, setShowPopover] = useState(false);
@@ -161,6 +168,7 @@ export const DlnaCastButton = () => {
             setScreen('connecting');
             const result = await dlnaPlayer.connect(device);
             if (result.success) {
+                setCastDevice(device.id, device.name);
                 coordinatorRef.current = device;
                 setVolume(result.volume);
                 if (
@@ -207,7 +215,7 @@ export const DlnaCastButton = () => {
                 setScreen('idle');
             }
         },
-        [setSettings, setVolume, settings, volume, t],
+        [setCastDevice, setSettings, setVolume, settings, volume, t],
     );
 
     const handleGroupConfirm = useCallback(
@@ -243,6 +251,7 @@ export const DlnaCastButton = () => {
                     playerHandoff.deviceWasPaused = false;
                 }
             }
+            setCastDevice(coordinator.id, coordinator.name);
             coordinatorRef.current = coordinator;
             setVolume(result.volume);
             setSettings({
@@ -272,7 +281,7 @@ export const DlnaCastButton = () => {
             setConnectedDeviceName(t('dlna.castingToGroup', { count: initialMembers.length }));
             setScreen('group');
         },
-        [setSettings, setVolume, settings, volume, t],
+        [setCastDevice, setSettings, setVolume, settings, volume, t],
     );
 
     const handleExpandGroupConfirm = useCallback(
@@ -332,6 +341,7 @@ export const DlnaCastButton = () => {
         setConnectedDeviceName('');
         setGroupMemberList([]);
         coordinatorRef.current = null;
+        setCastDevice(null, '');
         setShowPopover(false);
         const nextType =
             previousPlayerTypeRef.current === PlayerType.DLNA
@@ -341,7 +351,7 @@ export const DlnaCastButton = () => {
         if (settings.previousLocalVolume !== undefined) setVolume(settings.previousLocalVolume);
         setDevices([]);
         void handleDiscover();
-    }, [setSettings, setVolume, settings, handleDiscover, mediaPause, isShiftDown]);
+    }, [setCastDevice, setSettings, setVolume, settings, handleDiscover, mediaPause, isShiftDown]);
 
     useEffect(() => {
         if (settings.previousLocalVolume !== undefined) {
@@ -361,8 +371,6 @@ export const DlnaCastButton = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    if (!isElectron()) return <WebCastButton />;
-
     const expandGroupDevices = devices.filter(
         (d) =>
             d.id === coordinatorRef.current?.id ||
@@ -370,6 +378,8 @@ export const DlnaCastButton = () => {
                 !d.groupMembers &&
                 !groupMemberList.some((m) => m.device.id === d.id)),
     );
+
+    if (!isElectron() && !isJellyfinServer(currentServer)) return null;
 
     return (
         <Popover onChange={setShowPopover} opened={showPopover} position="top">

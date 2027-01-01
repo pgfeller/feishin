@@ -1,20 +1,53 @@
+x-server-settings: &server-settings
+    SERVER_NAME: jellyfin
+    SERVER_LOCK: false
+    SERVER_TYPE: jellyfin
+    SERVER_URL: "${SERVER_URL:-http://host.docker.internal:8096}"
+    REMOTE_URL: "${REMOTE_URL:-}"
+    LEGACY_AUTHENTICATION: false
+    ANALYTICS_DISABLED: true
+
 services:
     feishin:
         container_name: feishin
         image: "ghcr.io/jeffvli/feishin:latest"
         restart: unless-stopped
-        environment:
-            - SERVER_NAME=jellyfin # pre-defined server name
-            - SERVER_LOCK=false # When true AND name/type/url are set, only username/password can be toggled
-            - SERVER_TYPE=jellyfin # the allowed types are: jellyfin, navidrome, subsonic. These values are case insensitive
-            # host.docker.internal resolves to the host, not the container;
-            # use it when Jellyfin runs on the Docker host.
-            - SERVER_URL=http://host.docker.internal:8096 # http://address:port or https://address:port
-            # - REMOTE_URL=http://share.localhost # Used for compatibility with external functionality, such as custom sharing URLs on Navidrome
-            - LEGACY_AUTHENTICATION=false # When SERVER_LOCK is true, sets the legacyauth flag for server authentication (true or false)
-            - ANALYTICS_DISABLED=true # Set to true to disable Umami analytics tracking
+        environment: *server-settings
         extra_hosts:
             - "host.docker.internal:host-gateway"
+        volumes:
+            - dlna-api:/run/dlna:ro
         ports:
             - 9180:9180
             # Alternatively, to restrict to only localhost, - 127.0.0.1:9180:8190
+
+    # Opt in with `docker compose --profile dlna up` on Linux hosts.
+    # Docker Desktop host networking is opt-in and its multicast behavior is unverified.
+    dlna-helper:
+        image: "ghcr.io/jeffvli/feishin:latest"
+        profiles: ["dlna"]
+        network_mode: host
+        restart: unless-stopped
+        environment:
+            SERVER_URL: "${SERVER_URL:-http://host.docker.internal:8096}"
+            REMOTE_URL: "${REMOTE_URL:-}"
+            DLNA_API_SOCKET: /run/dlna/api.sock
+            DLNA_MEDIA_BASE_URL: "${DLNA_MEDIA_BASE_URL:-}"
+            DLNA_MEDIA_PORT: "${DLNA_MEDIA_PORT:-9192}"
+            DLNA_MEDIA_BIND: "${DLNA_MEDIA_BIND:-0.0.0.0}"
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+        volumes:
+            - dlna-api:/run/dlna
+        healthcheck:
+            test:
+                - CMD
+                - node
+                - -e
+                - "require('node:net').createConnection('/run/dlna/api.sock').on('connect', function(){this.end();process.exit(0)}).on('error',()=>process.exit(1))"
+            interval: 10s
+            timeout: 3s
+            retries: 5
+
+volumes:
+    dlna-api:

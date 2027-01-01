@@ -2,6 +2,7 @@ import isElectron from 'is-electron';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { webDlnaPlayer } from '/@/renderer/features/player/casting/dlna-http-adapter';
 import {
     ListConfigBooleanControl,
     ListConfigTable,
@@ -14,15 +15,15 @@ import { Stack } from '/@/shared/components/stack/stack';
 import { Text } from '/@/shared/components/text/text';
 
 interface SpeakerProperties {
-    bass: number;
-    crossfade: boolean;
-    ledState: boolean;
-    loudness: boolean;
-    touchControls: boolean;
-    treble: number;
+    bass: null | number;
+    crossfade: boolean | null;
+    ledState: boolean | null;
+    loudness: boolean | null;
+    touchControls: boolean | null;
+    treble: null | number;
 }
 
-const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : null;
+const dlnaPlayer = isElectron() ? window.api.dlnaPlayer : webDlnaPlayer;
 export const SpeakerPropertiesButton = ({
     deviceId,
     deviceName,
@@ -35,7 +36,7 @@ export const SpeakerPropertiesButton = ({
     const [properties, setProperties] = useState<null | SpeakerProperties>(null);
     const [loading, setLoading] = useState(false);
     useEffect(() => {
-        if (!opened || !dlnaPlayer) return;
+        if (!opened) return;
         setLoading(true);
         void dlnaPlayer
             .getSpeakerProperties(deviceId)
@@ -46,7 +47,7 @@ export const SpeakerPropertiesButton = ({
 
     const setProperty = <K extends keyof SpeakerProperties>(
         property: K,
-        value: SpeakerProperties[K],
+        value: Exclude<SpeakerProperties[K], null>,
     ) => {
         if (!properties) return;
         setProperties({ ...properties, [property]: value });
@@ -55,32 +56,40 @@ export const SpeakerPropertiesButton = ({
 
     const sliderOptions = properties
         ? [
-              {
-                  component: (
-                      <Slider
-                          max={10}
-                          min={-10}
-                          onChange={(value) => setProperty('bass', value)}
-                          value={properties.bass}
-                          w="160px"
-                      />
-                  ),
-                  id: 'bass',
-                  label: t('dlna.speakerProperties.bass'),
-              },
-              {
-                  component: (
-                      <Slider
-                          max={10}
-                          min={-10}
-                          onChange={(value) => setProperty('treble', value)}
-                          value={properties.treble}
-                          w="160px"
-                      />
-                  ),
-                  id: 'treble',
-                  label: t('dlna.speakerProperties.treble'),
-              },
+              ...(properties.bass !== null
+                  ? [
+                        {
+                            component: (
+                                <Slider
+                                    max={10}
+                                    min={-10}
+                                    onChange={(value) => setProperty('bass', value)}
+                                    value={properties.bass}
+                                    w="160px"
+                                />
+                            ),
+                            id: 'bass',
+                            label: t('dlna.speakerProperties.bass'),
+                        },
+                    ]
+                  : []),
+              ...(properties.treble !== null
+                  ? [
+                        {
+                            component: (
+                                <Slider
+                                    max={10}
+                                    min={-10}
+                                    onChange={(value) => setProperty('treble', value)}
+                                    value={properties.treble}
+                                    w="160px"
+                                />
+                            ),
+                            id: 'treble',
+                            label: t('dlna.speakerProperties.treble'),
+                        },
+                    ]
+                  : []),
           ]
         : [];
     const toggleOptions = properties
@@ -89,16 +98,20 @@ export const SpeakerPropertiesButton = ({
               ['crossfade', t('dlna.speakerProperties.crossfade')],
               ['ledState', t('dlna.speakerProperties.ledState')],
               ['touchControls', t('dlna.speakerProperties.touchControls')],
-          ].map(([property, label]) => ({
-              component: (
-                  <ListConfigBooleanControl
-                      onChange={(value) => setProperty(property as keyof SpeakerProperties, value)}
-                      value={properties[property as keyof SpeakerProperties] as boolean}
-                  />
-              ),
-              id: property,
-              label,
-          }))
+          ]
+              .filter(([property]) => properties[property as keyof SpeakerProperties] !== null)
+              .map(([property, label]) => ({
+                  component: (
+                      <ListConfigBooleanControl
+                          onChange={(value) =>
+                              setProperty(property as keyof SpeakerProperties, value)
+                          }
+                          value={properties[property as keyof SpeakerProperties] as boolean}
+                      />
+                  ),
+                  id: property,
+                  label,
+              }))
         : [];
 
     return (

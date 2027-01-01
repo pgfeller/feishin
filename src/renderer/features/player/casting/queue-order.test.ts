@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { findPlayIndexForItemId, getPlayOrder } from './queue-order.ts';
+import { findPlayIndexForItemId, getNextPlayIndex, getPlayOrder } from './queue-order.ts';
 
 const songs = {
     a: { _uniqueId: 'a-1', id: 'a' },
@@ -56,6 +56,17 @@ describe('findPlayIndexForItemId', () => {
         shuffle: 'track',
         shuffled: [2, 0, 1],
         songs,
+    });
+
+    describe('getNextPlayIndex', () => {
+        it('follows queue order and wraps only when repeat-all is enabled', () => {
+            assert.equal(getNextPlayIndex(0, 3, 'none'), 1);
+            assert.equal(getNextPlayIndex(2, 3, 'none'), -1);
+            assert.equal(getNextPlayIndex(2, 3, 'all'), 0);
+            assert.equal(getNextPlayIndex(1, 3, 'one'), 1);
+            assert.equal(getNextPlayIndex(-1, 3, 'all'), -1);
+            assert.equal(getNextPlayIndex(0, 0, 'all'), -1);
+        });
     });
 
     it('resolves the play-order index under shuffle', () => {
