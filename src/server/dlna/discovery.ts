@@ -6,6 +6,8 @@ import os from 'node:os';
 
 import type { DlnaDevice } from '../../shared/dlna/soap-client.ts';
 
+import { getZoneGroupState } from '../../shared/dlna/soap-client.ts';
+
 const MEDIA_RENDERER_URN = 'urn:schemas-upnp-org:device:MediaRenderer:1';
 const AV_TRANSPORT_URN = 'urn:schemas-upnp-org:service:AVTransport:1';
 const RENDERING_CONTROL_URN = 'urn:schemas-upnp-org:service:RenderingControl:1';
@@ -15,7 +17,72 @@ const MAX_DESCRIPTION_BYTES = 512 * 1024;
 const MAX_DEVICES = 64;
 const MAX_CONCURRENT_DESCRIPTIONS = 16;
 
+export function consolidateSonosTopology(devices: DlnaDevice[], topology: string): DlnaDevice[] {
+    const groups = topology.match(/<ZoneGroup\b[^>]*>[\s\S]*?<\/ZoneGroup>/g) ?? [];
+    if (groups.length === 0) return devices;
+
+    const deviceById = new Map(devices.map((device) => [device.id, device]));
+    const groupedIds = new Set<string>();
+    const groupEntries: DlnaDevice[] = [];
+
+    for (const group of groups) {
+        const openingTag = /^<ZoneGroup\b([^>]*)>/.exec(group);
+        const coordinatorUuid = openingTag && getAttribute(openingTag[1], 'Coordinator');
+        if (!coordinatorUuid) continue;
+
+        const coordinatorId = `uuid:${coordinatorUuid}`;
+        const members: DlnaDevice[] = [];
+        let allMembersDiscovered = true;
+        for (const match of group.matchAll(/<ZoneGroupMember\b([^>]*)\/?>/g)) {
+            const uuid = getAttribute(match[1], 'UUID');
+            const member = uuid ? deviceById.get(`uuid:${uuid}`) : undefined;
+            if (!member) {
+                allMembersDiscovered = false;
+                break;
+            }
+            members.push(member);
+        }
+
+        const coordinator = deviceById.get(coordinatorId);
+        if (!allMembersDiscovered || members.length < 2 || !coordinator) continue;
+
+        const stereoPair = /\bChannelMapSet=/.test(group) && !/\bHTSatChanMapSet=/.test(group);
+        for (const member of members) groupedIds.add(member.id);
+
+        if (stereoPair) {
+            const firstMember = /<ZoneGroupMember\b([^>]*)\/?>/.exec(group);
+            const pairName =
+                firstMember && getAttribute(firstMember[1], 'ZoneName')
+                    ? decodeXml(getAttribute(firstMember[1], 'ZoneName'))!
+                    : coordinator.name;
+            groupEntries.push({
+                ...coordinator,
+                isPair: true,
+                name: `${pairName} (Stereo Pair)`,
+            });
+        } else {
+            const sortedMembers = [
+                coordinator,
+                ...members.filter((member) => member.id !== coordinatorId),
+            ];
+            groupEntries.push({
+                ...coordinator,
+                groupCoordinatorId: coordinatorId,
+                groupMembers: sortedMembers,
+                name: `Group (${sortedMembers.length})`,
+            });
+        }
+    }
+
+    if (groupEntries.length === 0) return devices;
+    return [...devices.filter((device) => !groupedIds.has(device.id)), ...groupEntries];
+}
+
 export async function discoverDlnaDevices(timeoutMs = 5000): Promise<DlnaDevice[]> {
+    return enrichDevicesWithTopology(await discoverSsdpDevices(timeoutMs));
+}
+
+export async function discoverSsdpDevices(timeoutMs = 5000): Promise<DlnaDevice[]> {
     const locations = new Map<string, string>();
     const sockets = await Promise.all(
         getLocalIpv4Addresses().map((address) => createSocket(address, locations)),
@@ -160,6 +227,43 @@ function decodeXml(value: string | undefined): string | undefined {
         .replace(/&gt;/g, '>');
 }
 
+async function enrichDevicesWithTopology(devices: DlnaDevice[]): Promise<DlnaDevice[]> {
+    const sonosDevices = devices.filter((device) => device.id.toUpperCase().includes('RINCON'));
+    if (sonosDevices.length === 0) return devices;
+
+    for (const delayMs of [1000, 2000, 4000, 6000]) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const topologyStates = await Promise.all(
+            sonosDevices.map((device) =>
+                getZoneGroupState(device).catch((error: unknown) => {
+                    reportDiscoveryError('Could not read Sonos group topology', error);
+                    return '';
+                }),
+            ),
+        );
+        let bestResult: DlnaDevice[] | undefined;
+        let bestScore = 0;
+        let receivedTopology = false;
+
+        for (const topology of topologyStates) {
+            if (!topology) continue;
+            receivedTopology = true;
+            const consolidated = consolidateSonosTopology(devices, topology);
+            const score = consolidated.filter(
+                (device) => device.groupMembers || device.isPair,
+            ).length;
+            if (score > bestScore) {
+                bestResult = consolidated;
+                bestScore = score;
+            }
+        }
+        if (bestResult) return bestResult;
+        if (receivedTopology) return devices;
+    }
+
+    return devices;
+}
+
 function fetchDescription(location: string, sourceAddress: string): Promise<string> {
     return new Promise((resolve, reject) => {
         let url: URL;
@@ -208,6 +312,10 @@ function fetchDescription(location: string, sourceAddress: string): Promise<stri
         request.on('timeout', () => request.destroy(new Error('Renderer description timed out')));
         request.on('error', reject);
     });
+}
+
+function getAttribute(attributes: string, name: string): string {
+    return new RegExp(`\\b${name}=["']([^"']*)["']`, 'i').exec(attributes)?.[1] ?? '';
 }
 
 function getLocalIpv4Addresses(): string[] {

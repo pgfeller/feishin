@@ -29,10 +29,12 @@ tokens are implemented, including active-stream revocation and concurrency
 bounds. Bounded FFmpeg speed processing is also implemented through that relay
 with process, output-size, and storage limits, plus cancellation and session
 cleanup. A local sample transcode passes, but speed playback is not verified
-with a real renderer. Radio must resolve a trusted provider station ID or use
-a finite operator host allowlist; do not make the helper proxy arbitrary URLs
-supplied by the browser. Visual parity also remains unverified until equivalent
-browser and Electron states are compared at fixed desktop and mobile viewports.
+with a real renderer. Web DLNA radio is unsupported by default: radio station
+records expose user-configured URLs, not trusted provider IDs. Do not send
+those URLs to the helper. Enable radio only after an authenticated station
+resolver or finite operator host allowlist and redirect/address validation are
+implemented. Visual parity also remains unverified until equivalent browser
+and Electron states are compared at fixed desktop and mobile viewports.
 
 An opt-in `DLNA_MEDIA_BASE_URL` and `DLNA_MEDIA_PORT` now enable a separate
 renderer-facing byte-range media proxy. Set the base URL to an address and
@@ -51,11 +53,17 @@ socket. Configure `SERVER_URL` and `REMOTE_URL` in the Compose environment;
 the helper only authenticates against those configured origins. Enable it with
 `docker compose --profile dlna up`.
 
-The host-network multicast topology has not been verified against a real
-renderer. Docker Desktop host networking requires separate opt-in and its SSDP
-multicast behavior is unverified. Record the exact engine, host OS, and network
-configuration when running the discovery checklist below. Mock tests do not
-satisfy this live gate.
+On 2027-01-01, host-side SSDP discovery found seven renderer endpoints, and
+the helper's topology reader consolidated two Sonos entries as stereo pairs
+using `GetZoneGroupState` and the `ChannelMapSet`/`HTSatChanMapSet` markers,
+matching the current Electron logic. Topology members are merged only when
+their UUIDs were also discovered by SSDP. The supplied Jellyfin public info
+endpoint responded with version 12.4.0. This confirms host multicast visibility
+and topology parsing only; the Docker socket route and renderer
+playback/control remain unverified. Docker Desktop host networking requires
+separate opt-in and its SSDP multicast behavior is unverified. Record the exact
+engine, host OS, and network configuration when running the discovery checklist
+below. Mock tests do not satisfy this live gate.
 
 A local container smoke check verified that nginx starts before the optional
 helper, serves the web root, proxies an authenticated-route validation request

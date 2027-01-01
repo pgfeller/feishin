@@ -57,6 +57,11 @@ handoff/end-of-queue behavior, live event-equivalent updates, and visual E2E
 comparison remain outstanding. Keep the helper path as the web transport;
 do not fall back to a second Jellyfin PlayTo control path.
 
+Sonos discovery mirrors Electron's topology enrichment: query
+`GetZoneGroupState`, use `ChannelMapSet` without `HTSatChanMapSet` to identify a
+stereo-pair group, and merge only topology members already discovered by SSDP.
+This avoids manufacturing control targets from topology-only UUIDs.
+
 The helper architecture can support the remaining media features, but its
 current Unix-socket control API is not a renderer-accessible media endpoint.
 An optional separate media listener now provides byte-range streaming through
@@ -69,11 +74,12 @@ media through a session-bound media token, return a second opaque file token
 for renderer playback, and cancel on supersession, stop, session revocation,
 or helper shutdown. A local FFmpeg integration test covers the transcode and
 file relay; actual renderer playback remains unverified.
-Radio requires a trusted station identifier resolved through an authenticated
-provider or an explicit finite host allowlist. Never relax the server media
-URL check to accept arbitrary browser-provided radio URLs. If the supported
-Jellyfin deployment has no trusted station catalog, radio is not supported
-there until a source policy is designed and verified.
+Web DLNA radio is unsupported by default: Feishin's radio records expose
+user-configured `InternetRadioStation.streamUrl` values, not trusted provider
+station identifiers. Never send those URLs to the helper or relax its
+configured-server media URL check. Enable radio only after adding an
+authenticated station-ID resolver or finite operator host allowlist with
+redirect and address validation.
 
 Visual parity is plausible because the cast picker and control components are
 shared, but reuse is not proof: compare matching browser and Electron states at
@@ -87,9 +93,12 @@ Mock tests cover configured-server authentication, session isolation,
 discovery parsing, SOAP transport, basic playback commands, and rejection
 paths. A local Docker image build, Compose configuration check, nginx health
 check, same-origin request through the Unix socket, and graceful helper
-shutdown with socket cleanup have passed. These checks do not prove SSDP
-multicast or renderer control. Live credentials, Docker-to-renderer discovery,
-and real-device behavior remain unverified.
+shutdown with socket cleanup have passed. Host-side SSDP discovery found seven
+renderer endpoints and the helper's topology reader consolidated two Sonos
+entries as stereo pairs, but neither check went through the Docker socket
+route. This does not verify authenticated web discovery or renderer control.
+Live credentials, Docker-to-renderer discovery, and real-device behavior
+remain unverified.
 
 The helper is integrated into the web UI for discovery, selection, playback,
 queue-next setup, group controls, volume, speaker properties, and playback
@@ -100,7 +109,8 @@ behavior, live event-equivalent updates, matched visual E2E tests, and all
 live credential/multicast/renderer checks remain incomplete. The helper-based
 design has no inherent browser restriction preventing parity; the media
 listener and speed transcode are implemented but not yet verified with a
-renderer. Safe radio source resolution and live multicast checks remain open.
+renderer. Radio is intentionally unsupported until its trusted source mechanism
+is implemented; live multicast checks remain open.
 
 ## Consequences
 
