@@ -82,6 +82,7 @@ const GroupMemberVolumeRow = ({
             <div className={styles.volumeControl}>
                 <span className={styles.iconTarget}>
                     <ActionIcon
+                        aria-label={`${t(muted ? 'player.unmute' : 'player.mute')}: ${member.device.name}`}
                         icon={
                             muted ? 'volumeMute' : member.volume > 50 ? 'volumeMax' : 'volumeNormal'
                         }
@@ -108,6 +109,9 @@ const GroupMemberVolumeRow = ({
                         onClick={(event) => event.stopPropagation()}
                         onWheel={handleWheel}
                         size={6}
+                        thumbProps={{
+                            'aria-label': `${t('dlna.volume.label')}: ${member.device.name}`,
+                        }}
                         value={member.volume}
                         w={volumeWidth}
                     />
@@ -136,6 +140,7 @@ export const DlnaVolumeButton = ({
     const throttledVolume = useThrottledValue(sliderValue, 100);
     const [groupMembers, setGroupMembers] = useState<DlnaGroupMember[]>([]);
     const groupMembersRef = useRef<DlnaGroupMember[]>([]);
+    const pendingVolumeChangeRef = useRef<null | number>(null);
     const [isShiftDown, setIsShiftDown] = useState(false);
     const [memberMutes, setMemberMutes] = useState<Record<string, boolean>>({});
     const isGroupMode = groupMembers.length > 1;
@@ -210,10 +215,15 @@ export const DlnaVolumeButton = ({
     }, [volume]);
 
     useEffect(() => {
+        const pendingVolume = pendingVolumeChangeRef.current;
+        if (pendingVolume === null || pendingVolume !== throttledVolume) return;
+
+        pendingVolumeChangeRef.current = null;
         setVolume(throttledVolume);
     }, [setVolume, throttledVolume]);
 
     useEffect(() => {
+        pendingVolumeChangeRef.current = null;
         setSliderValue(volume);
     }, [volume]);
 
@@ -253,10 +263,12 @@ export const DlnaVolumeButton = ({
     const handleMute = useCallback(() => mediaToggleMute(), [mediaToggleMute]);
     const handleVolumeSlider = useCallback(
         (nextVolume: number) => {
+            if (nextVolume === sliderValue) return;
             if (showGroupVolumePanel && !isShiftDown) applyVolumeToGroup(nextVolume);
+            pendingVolumeChangeRef.current = nextVolume;
             setSliderValue(nextVolume);
         },
-        [applyVolumeToGroup, isShiftDown, showGroupVolumePanel],
+        [applyVolumeToGroup, isShiftDown, showGroupVolumePanel, sliderValue],
     );
     const handleVolumeWheel = useCallback(
         (event: WheelEvent<HTMLButtonElement | HTMLDivElement>) => {
@@ -267,7 +279,9 @@ export const DlnaVolumeButton = ({
                 volumeWheelStep,
                 event.deltaY <= 0 && event.deltaX <= 0,
             );
+            if (nextVolume === sliderValue) return;
             if (showGroupVolumePanel && !isShiftDown) applyVolumeToGroup(nextVolume);
+            pendingVolumeChangeRef.current = nextVolume;
             setSliderValue(nextVolume);
         },
         [applyVolumeToGroup, isShiftDown, showGroupVolumePanel, sliderValue, volumeWheelStep],
@@ -343,14 +357,16 @@ export const DlnaVolumeButton = ({
                 </span>
                 {!hideSlider && (
                     <CustomPlayerbarSlider
-                        aria-label={showSliderOnMobile ? undefined : t('dlna.volume.label')}
-                        aria-labelledby={showSliderOnMobile ? volumeLabelId : undefined}
                         max={100}
                         min={0}
                         onChange={handleVolumeSlider}
                         onClick={(event) => event.stopPropagation()}
                         onWheel={handleVolumeWheel}
                         size={6}
+                        thumbProps={{
+                            'aria-label': showSliderOnMobile ? undefined : t('dlna.volume.label'),
+                            'aria-labelledby': showSliderOnMobile ? volumeLabelId : undefined,
+                        }}
                         value={sliderValue}
                         w={showSliderOnMobile ? '60vw' : volumeWidth}
                     />

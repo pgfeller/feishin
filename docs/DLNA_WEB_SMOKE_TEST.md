@@ -19,9 +19,9 @@ the Electron cast picker and related controls. Web playback sends current and
 next media URLs through the helper and polls renderer state. The web player uses
 repeat-aware next-URI setup and responds to a renderer stop transition when the
 reported position is at its duration; if timing data is unavailable, it mirrors
-the stop as a pause. Radio, speed processing, some playback handoff behavior,
-and event-equivalent live group updates are still incomplete, so this is not
-full web/Electron parity.
+the stop as a pause. Speed processing, some playback handoff behavior, and
+event-equivalent live group updates are still incomplete, so this is not full
+parity for the in-scope non-radio behavior.
 
 The helper control socket is intentionally not renderer-reachable. The
 separate, explicitly configured media base URL/port and session-bound expiring
@@ -29,12 +29,10 @@ tokens are implemented, including active-stream revocation and concurrency
 bounds. Bounded FFmpeg speed processing is also implemented through that relay
 with process, output-size, and storage limits, plus cancellation and session
 cleanup. A local sample transcode passes, but speed playback is not verified
-with a real renderer. Web DLNA radio is unsupported by default: radio station
-records expose user-configured URLs, not trusted provider IDs. Do not send
-those URLs to the helper. Enable radio only after an authenticated station
-resolver or finite operator host allowlist and redirect/address validation are
-implemented. Visual parity also remains unverified until equivalent browser
-and Electron states are compared at fixed desktop and mobile viewports.
+with a real renderer. Web DLNA radio is explicitly out of scope by user
+decision; do not add radio support or send station URLs to the helper. Visual
+parity also remains unverified until equivalent browser and Electron states
+are compared at fixed desktop and mobile viewports.
 
 The shared mobile full-screen player now shows the DLNA cast picker in its
 header and adds a volume slider while DLNA playback is selected. The volume

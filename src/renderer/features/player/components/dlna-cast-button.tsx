@@ -9,6 +9,7 @@ import { useCastStore } from '../casting/cast-store';
 import { isJellyfinServer } from '../casting/cast-types';
 import { webDlnaPlayer } from '../casting/dlna-http-adapter';
 import { getRestorableLocalVolume } from '../casting/previous-playback';
+import styles from './dlna-cast-button.module.css';
 
 import { DeviceList } from '/@/renderer/features/player/components/dlna/device-list';
 import { GroupBuilder } from '/@/renderer/features/player/components/dlna/group-builder';
@@ -30,6 +31,7 @@ import { AppIcon } from '/@/shared/components/icon/icon';
 import { Paper } from '/@/shared/components/paper/paper';
 import { Popover } from '/@/shared/components/popover/popover';
 import { Spinner } from '/@/shared/components/spinner/spinner';
+import { Stack } from '/@/shared/components/stack/stack';
 import { Text } from '/@/shared/components/text/text';
 import { toast } from '/@/shared/components/toast/toast';
 import { PlayerStatus, PlayerType } from '/@/shared/types/types';
@@ -490,31 +492,32 @@ export const DlnaCastButton = () => {
                             {devices
                                 .filter((d) => d.groupMembers && d.groupMembers.length > 1)
                                 .map((groupDevice) => (
-                                    <div
+                                    <Button
+                                        className={styles['group-device']}
+                                        fullWidth
+                                        justify="flex-start"
                                         key={groupDevice.id}
                                         onClick={() => void handleSelect(groupDevice)}
-                                        style={{
-                                            borderRadius: 6,
-                                            cursor: 'pointer',
-                                            marginBottom: 4,
-                                            padding: '8px 10px',
-                                        }}
+                                        size="xs"
+                                        variant="subtle"
                                     >
-                                        <Text fw={600} size="sm">
-                                            {groupDevice.name}
-                                        </Text>
-                                        {groupDevice.groupMembers!.map((m) => (
-                                            <Text
-                                                c="dimmed"
-                                                fw={m.id === groupDevice.id ? 700 : 400}
-                                                key={m.id}
-                                                size="xs"
-                                                style={{ paddingLeft: 8 }}
-                                            >
-                                                {m.name}
+                                        <Stack align="flex-start" gap={4} w="100%">
+                                            <Text fw={600} size="sm">
+                                                {groupDevice.name}
                                             </Text>
-                                        ))}
-                                    </div>
+                                            {groupDevice.groupMembers!.map((m) => (
+                                                <Text
+                                                    c="dimmed"
+                                                    fw={m.id === groupDevice.id ? 700 : 400}
+                                                    key={m.id}
+                                                    size="xs"
+                                                    style={{ paddingLeft: 8 }}
+                                                >
+                                                    {m.name}
+                                                </Text>
+                                            ))}
+                                        </Stack>
+                                    </Button>
                                 ))}
                             <DeviceList
                                 devices={devices.filter(
@@ -599,11 +602,7 @@ export const DlnaCastButton = () => {
                                     flex={1}
                                     onClick={handleDisconnect}
                                     size="xs"
-                                    style={{
-                                        color: isShiftDown
-                                            ? undefined
-                                            : 'var(--theme-colors-state-error)',
-                                    }}
+                                    style={{ color: 'var(--theme-colors-foreground)' }}
                                     variant="outline"
                                 >
                                     {t('dlna.disconnect')}
@@ -652,9 +651,7 @@ export const DlnaCastButton = () => {
                                                 color="red"
                                                 onClick={() => handleRemoveMember(member.device.id)}
                                                 size="compact-xs"
-                                                style={{
-                                                    color: 'var(--theme-colors-state-error)',
-                                                }}
+                                                style={{ color: 'var(--theme-colors-foreground)' }}
                                                 variant="subtle"
                                             >
                                                 {t('dlna.group.remove')}
@@ -688,11 +685,7 @@ export const DlnaCastButton = () => {
                                     flex={1}
                                     onClick={handleDisconnect}
                                     size="xs"
-                                    style={{
-                                        color: isShiftDown
-                                            ? undefined
-                                            : 'var(--theme-colors-state-error)',
-                                    }}
+                                    style={{ color: 'var(--theme-colors-foreground)' }}
                                     variant="outline"
                                 >
                                     {t('dlna.disconnect')}
