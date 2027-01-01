@@ -381,10 +381,17 @@ export const DlnaCastButton = () => {
 
     if (!isElectron() && !isJellyfinServer(currentServer)) return null;
 
+    const castButtonLabel = isConnected
+        ? screen === 'group'
+            ? t('dlna.castingToGroup', { count: groupMemberList.length })
+            : t('dlna.castingToDevice', { name: connectedDeviceName })
+        : t('dlna.castToDevice');
+
     return (
         <Popover onChange={setShowPopover} opened={showPopover} position="top">
             <Popover.Target>
                 <ActionIcon
+                    aria-label={castButtonLabel}
                     icon="cast"
                     iconProps={{ color: isConnected ? 'primary' : undefined, size: 'lg' }}
                     onClick={(e) => {
@@ -402,11 +409,7 @@ export const DlnaCastButton = () => {
                     }}
                     size="sm"
                     tooltip={{
-                        label: isConnected
-                            ? screen === 'group'
-                                ? t('dlna.castingToGroup', { count: groupMemberList.length })
-                                : t('dlna.castingToDevice', { name: connectedDeviceName })
-                            : t('dlna.castToDevice'),
+                        label: castButtonLabel,
                         openDelay: 0,
                     }}
                     variant="subtle"
@@ -416,7 +419,7 @@ export const DlnaCastButton = () => {
             <Popover.Dropdown
                 onClick={(event) => event.stopPropagation()}
                 p="sm"
-                style={{ minWidth: 340 }}
+                style={{ width: 'min(340px, calc(100vw - 2rem))' }}
             >
                 <Paper p="md" radius="md">
                     {screen === 'connecting' && (

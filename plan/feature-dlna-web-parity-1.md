@@ -1,6 +1,6 @@
 ---
 goal: Bring web DLNA casting to Electron feature and visual parity
-version: 1.2
+version: 1.4
 date_created: 2026-12-30
 last_updated: 2027-01-01
 owner: pgfeller
@@ -20,13 +20,14 @@ Implementation now includes the authenticated, configured-server-bound Node help
 
 Full parity is technically achievable with the helper architecture; the browser restriction is addressed by the helper's multicast/control plane. The helper has an optional renderer-facing media relay with byte-range forwarding and opaque expiring session-bound URLs, enabled only when the operator configures a renderer-reachable `DLNA_MEDIA_BASE_URL` and matching `DLNA_MEDIA_PORT`. It proxies only configured-server media, bounds concurrent requests, revokes active streams with their session, and leaves the control API Unix-socket-only. Helper-side FFmpeg speed processing is implemented with speed and pitch settings, bounded process time/output/storage, per-session job limits, cancellation, and cleanup. Unit tests cover the relay and a real local audio transcode, but renderer access and speed playback have not been verified on hardware. Radio source policy: web DLNA radio is unsupported by default. `InternetRadioStation.streamUrl` is a user-configured URL, not a trusted provider station identifier; the helper must not accept it from the browser or relax the configured-server URL check. Enable radio only after adding an authenticated station-ID resolver or an operator-configured finite host allowlist with redirect and address validation.
 
-The shared picker/control components provide code-level UI reuse, but visual parity is not verified until equivalent web and Electron states are compared at desktop and mobile viewports. Renderer-specific UPnP limitations remain expected and must be surfaced identically rather than treated as implementation failures.
+The shared picker/control components provide code-level UI reuse. The mobile full-screen player now exposes the DLNA cast picker and, while DLNA playback is active, a touch volume slider with a visible, programmatically-associated label. The cast popover width is capped to the viewport. Electron screenshots at 1280x800 and 390x844 confirm the desktop playerbar and mobile cast entry point; the mobile screenshot was taken without connecting to a renderer, so it does not show the conditional DLNA volume row. The 320px popover reflow and matching connected web/Electron states remain unverified. Visual parity is not verified until equivalent web and Electron states are compared at desktop and mobile viewports. Renderer-specific UPnP limitations remain expected and must be surfaced identically rather than treated as implementation failures.
 
 ### Current implementation status
 
 - **Implemented locally**: authenticated helper and same-origin Unix-socket proxy; opaque discovery IDs; shared cast UI; web connect/disconnect, playback, seek, volume/mute, groups, speaker properties, repeat-aware next-URI setup, and queue response to reported renderer stops; mock and unit coverage. Helper discovery now follows upstream Electron's Sonos topology approach: query `GetZoneGroupState`, merge only members already found by SSDP, and mark `ChannelMapSet` groups without `HTSatChanMapSet` as stereo pairs. Synthetic members from topology are intentionally omitted unless separately discovered.
 - **Not yet at parity**: radio playback (unsupported by the current source policy); real-renderer verification of speed processing; complete event-equivalent state updates and handoff behavior; reliable end detection on renderers that do not report position/duration; matched visual E2E coverage.
 - **Live verification on 2027-01-01**: an isolated host-network helper and localhost-only web container authenticated through the Unix socket, discovered the Sonos topology, and showed the pair entry in the web picker. The helper Compose service now runs its Node entrypoint explicitly. On the selected `Büro (Stereo Pair)`, the web volume slider changed the renderer from 12% to 3%, state read-back confirmed 3%, and the original 12% was restored; transport remained paused and playback was not started.
+- **Mobile controls on 2027-01-01**: the shared mobile full-screen player now renders `DlnaCastButton` in its header and renders `DlnaVolumeButton` with a mobile slider only when playback type is DLNA. The slider has a visible label associated with the control, and the cast popover width is capped to the viewport; the header controls have 44px minimum touch targets. Electron screenshots were captured at 1280x800 and 390x844. A paired web screenshot, 320px popover reflow, and the DLNA-active mobile volume state remain unverified.
 - **Release gates still open**: remaining real-device controls, queue/playback/speed checks, and screenshot/interaction comparison between Electron and web. The volume read/change/restore check passed for this pair only. Docker Desktop multicast remains unverified. Host-side SSDP discovery found seven renderer endpoints and the helper topology reader consolidated two Sonos pair entries; the supplied Jellyfin public info endpoint reported version 12.4.0.
 - **Build note**: production web build passed after increasing Node's heap to 4 GiB; the default heap previously exhausted memory.
 
@@ -127,6 +128,7 @@ The shared picker/control components provide code-level UI reuse, but visual par
 | TASK-021 | Depends on TASK-020. Implement helper-side FFmpeg speed processing over the tokenized configured-server media listener. The service validates speed/pitch inputs, caps concurrent jobs, process duration, output size and retained storage, cancels superseded/stopped jobs, and cleans output on expiry, shutdown, and session revocation. Mocked command tests and a real local FFmpeg audio transcode pass. Live renderer playback and cleanup verification remain part of TASK-018; do not claim renderer parity before that gate passes. | ✅ | 2027-01-01 |
 | TASK-022 | Define the radio source policy before implementing radio controls. Current Feishin radio records expose user-configured `InternetRadioStation.streamUrl` values, not trusted provider station identifiers, and the helper has no operator allowlist or radio resolver. Therefore web DLNA radio is unsupported by default: do not accept station URLs from the browser or weaken the configured-server media check. Reopen this task before enabling radio only after adding an authenticated station-ID resolver or finite operator host allowlist, redirect/DNS/IP validation, token isolation tests, and live-renderer verification. | ✅ | 2027-01-01 |
 | TASK-023 | Depends on TASK-017, TASK-020, TASK-021, and TASK-022. Run matched Electron/web screenshot and interaction comparisons at 1280x800 and 390x844 for picker, connected, group, unsupported, and failure states. Record the browser/Electron versions, theme, viewport, and screenshot artifacts in the smoke-test report. Completion requires matching shared controls, accessible labels, state transitions, and documented intentional platform differences. | | |
+| TASK-024 | Add mobile DLNA controls to the shared responsive player: place `DlnaCastButton` in `mobile-fullscreen-player-header.tsx`; show `DlnaVolumeButton` with its slider in `mobile-fullscreen-player-controls.tsx` only when `usePlaybackType()` is `DLNA`; retain an accessible volume label and 44px header touch targets. Verify typecheck, focused lint, DLNA tests, and Electron/web builds; capture Electron views at 1280x800 and 390x844. Paired web screenshots and a DLNA-active mobile volume screenshot remain part of TASK-017 and TASK-023. | ✅ | 2027-01-01 |
 
 ## 3. Alternatives
 
@@ -172,6 +174,7 @@ The shared picker/control components provide code-level UI reuse, but visual par
 - **FILE-022**: `docs/DLNA_WEB_SMOKE_TEST.md` - document and record all required real-device checks.
 - **FILE-023**: `plan/feature-dlna-web-parity-1.md` - this implementation plan and its phase status.
 - **FILE-024**: `src/server/dlna/`, `src/server/index.ts`, `Dockerfile`, and `ng.conf.template` - renderer-reachable media listener, token lifecycle, and bounded FFmpeg speed worker.
+- **FILE-025**: `src/renderer/features/player/components/mobile-fullscreen-player-header.tsx`, `mobile-fullscreen-player-controls.tsx`, `mobile-fullscreen-player.module.css`, and `src/renderer/features/player/components/dlna/volume-button.tsx` - responsive DLNA entry point and volume controls.
 
 ## 6. Testing
 
@@ -187,6 +190,8 @@ The shared picker/control components provide code-level UI reuse, but visual par
 - **TEST-010**: Test the renderer-reachable media listener with session-bound expiring tokens, byte ranges, cancellation, and denial of unconfigured sources.
 - **TEST-011**: Verify web DLNA keeps radio unsupported and rejects arbitrary browser-supplied station URLs. If an authenticated resolver or operator allowlist is later added, cover redirect, DNS rebinding, private-address, and token-isolation negative cases before enabling radio.
 - **TEST-012**: Compare captured Electron and web interactions/screenshots under fixed theme and viewports; review differences rather than assuming shared components prove visual parity.
+- **TEST-013**: Verify the mobile full-screen player exposes the cast picker and a touch-operable DLNA volume slider only during DLNA playback; verify its visible label and accessible value, then compare matching Electron/web screenshots at 390x844.
+- **TEST-014**: At 320 CSS px, open the cast picker and verify the popover and its contents reflow without clipping or horizontal scrolling.
 
 ## 7. Risks & Assumptions
 

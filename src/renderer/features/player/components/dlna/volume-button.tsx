@@ -1,7 +1,7 @@
 import type { WheelEvent } from 'react';
 
 import isElectron from 'is-electron';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { webDlnaPlayer } from '../../casting/dlna-http-adapter';
@@ -117,7 +117,11 @@ const GroupMemberVolumeRow = ({
     );
 };
 
-export const DlnaVolumeButton = () => {
+export const DlnaVolumeButton = ({
+    showSliderOnMobile = false,
+}: {
+    showSliderOnMobile?: boolean;
+}) => {
     const { t } = useTranslation();
     const { bindings } = useHotkeySettings();
     const volume = usePlayerVolume();
@@ -125,7 +129,9 @@ export const DlnaVolumeButton = () => {
     const volumeWheelStep = useVolumeWheelStep();
     const volumeWidth = useVolumeWidth();
     const { decreaseVolume, increaseVolume, mediaToggleMute, setVolume } = usePlayer();
+    const volumeLabelId = useId();
     const isMinWidth = useMediaQuery('(max-width: 480px)');
+    const hideSlider = isMinWidth && !showSliderOnMobile;
     const [sliderValue, setSliderValue] = useState(volume);
     const throttledVolume = useThrottledValue(sliderValue, 100);
     const [groupMembers, setGroupMembers] = useState<DlnaGroupMember[]>([]);
@@ -278,6 +284,11 @@ export const DlnaVolumeButton = () => {
 
     return (
         <div className={styles.root}>
+            {showSliderOnMobile && (
+                <Text className={styles.mobileLabel} id={volumeLabelId} size="xs">
+                    {t('dlna.volume.label')}
+                </Text>
+            )}
             {showGroupVolumePanel && (
                 <Paper className={styles.groupPanel} radius="md" shadow="xl">
                     <Text c="dimmed" className={styles.groupMode} size="xs" ta="center">
@@ -307,6 +318,7 @@ export const DlnaVolumeButton = () => {
             <div className={styles.volumeControl}>
                 <span className={styles.iconTarget}>
                     <ActionIcon
+                        aria-label={muted ? t('player.unmute') : t('player.mute')}
                         icon={muted ? 'volumeMute' : volume > 50 ? 'volumeMax' : 'volumeNormal'}
                         iconProps={{ color: muted ? 'muted' : undefined, size: 'xl' }}
                         onClick={(event) => {
@@ -329,8 +341,10 @@ export const DlnaVolumeButton = () => {
                         variant="subtle"
                     />
                 </span>
-                {!isMinWidth && (
+                {!hideSlider && (
                     <CustomPlayerbarSlider
+                        aria-label={showSliderOnMobile ? undefined : t('dlna.volume.label')}
+                        aria-labelledby={showSliderOnMobile ? volumeLabelId : undefined}
                         max={100}
                         min={0}
                         onChange={handleVolumeSlider}
@@ -338,7 +352,7 @@ export const DlnaVolumeButton = () => {
                         onWheel={handleVolumeWheel}
                         size={6}
                         value={sliderValue}
-                        w={volumeWidth}
+                        w={showSliderOnMobile ? '60vw' : volumeWidth}
                     />
                 )}
             </div>

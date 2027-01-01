@@ -36,6 +36,15 @@ resolver or finite operator host allowlist and redirect/address validation are
 implemented. Visual parity also remains unverified until equivalent browser
 and Electron states are compared at fixed desktop and mobile viewports.
 
+The shared mobile full-screen player now shows the DLNA cast picker in its
+header and adds a volume slider while DLNA playback is selected. The volume
+slider uses the existing DLNA volume path and has a visible label associated
+with the slider. The cast popover width is capped to the viewport. An Electron
+source screenshot confirms the mobile cast entry at 390x844; a connected-DLNA
+mobile volume screenshot, matching web screenshot, and 320px popover reflow
+check remain pending. Do not connect or start playback solely to produce a
+screenshot.
+
 An opt-in `DLNA_MEDIA_BASE_URL` and `DLNA_MEDIA_PORT` now enable a separate
 renderer-facing byte-range media proxy. Set the base URL to an address and
 port the renderer can reach, for example `http://<docker-host-lan-ip>:9192/`,
@@ -85,6 +94,11 @@ build passes with a 4 GiB Node heap.
       (visible under Jellyfin dashboard sessions / devices).
 - [ ] Feishin web client signs in with a normal (non-admin) Jellyfin user.
 - [ ] Cast button is visible for Jellyfin; absent for Navidrome/Subsonic.
+- [ ] At 390x844, the mobile full-screen player exposes the cast picker; while
+      DLNA is connected, it exposes the volume slider and mute control with a
+      visible, associated volume label.
+- [ ] At 320px, the cast popover and its contents fit without clipping or
+      horizontal scrolling.
 - [ ] Electron build still offers its existing DLNA picker (no regression).
 
 ## Discovery and selection

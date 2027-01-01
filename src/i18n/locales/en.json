@@ -761,6 +761,7 @@
         "lyrics": "Lyrics",
         "mute": "Mute",
         "muted": "Muted",
+        "unmute": "Unmute",
         "next": "Next",
         "nextAlbum": "Alt+click for next album",
         "play": "Play",
@@ -1496,7 +1497,8 @@
         },
         "volume": {
             "groupControl": "Hold Shift to modify individual speaker volumes",
-            "individualControl": "Release Shift to modify all speaker volumes"
+            "individualControl": "Release Shift to modify all speaker volumes",
+            "label": "Volume"
         }
     },
     "dragDropZone": {
