@@ -39,11 +39,24 @@ and Electron states are compared at fixed desktop and mobile viewports.
 The shared mobile full-screen player now shows the DLNA cast picker in its
 header and adds a volume slider while DLNA playback is selected. The volume
 slider uses the existing DLNA volume path and has a visible label associated
-with the slider. The cast popover width is capped to the viewport. An Electron
-source screenshot confirms the mobile cast entry at 390x844; a connected-DLNA
-mobile volume screenshot, matching web screenshot, and 320px popover reflow
-check remain pending. Do not connect or start playback solely to produce a
-screenshot.
+with the slider. The cast popover width is capped to the viewport. Electron
+picker reflow was verified on 2027-01-02 at 320, 390, and 1280 CSS px in the
+loading state; the 320px popover measured 288px wide and the document did not
+overflow. A connected-DLNA mobile volume screenshot and matching web screenshot
+remain pending. The isolated web container returned HTTP 200 but rendered no
+visible content or cast button. Do not connect or start playback solely to
+produce a screenshot.
+
+## Accessibility evidence (2027-01-02, partial)
+
+- `uxg contrast` measured the DLNA Devices heading at 14.08:1 (`#e1e1e1` on
+  `#141414`).
+- `uxg axe` 4.14.0 on the Electron UI at 1280px reported page-level
+  `aria-allowed-attr`, unnamed buttons/commands/sliders, and missing
+  `<html lang>`; at 360px it reported missing `<html lang>`. The cast-open
+  state was not isolated, so this is not a DLNA-specific accessibility pass.
+- Keyboard activation, screen-reader output, 400% zoom, real-device checks,
+  and a complete WCAG audit remain unverified.
 
 An opt-in `DLNA_MEDIA_BASE_URL` and `DLNA_MEDIA_PORT` now enable a separate
 renderer-facing byte-range media proxy. Set the base URL to an address and
@@ -97,8 +110,9 @@ build passes with a 4 GiB Node heap.
 - [ ] At 390x844, the mobile full-screen player exposes the cast picker; while
       DLNA is connected, it exposes the volume slider and mute control with a
       visible, associated volume label.
-- [ ] At 320px, the cast popover and its contents fit without clipping or
-      horizontal scrolling.
+- [x] At 320px, the Electron cast popover fits without clipping or horizontal
+      scrolling in the loading state (288px wide; document width remains
+      320px). At 390px and 1280px, the popover measured 340px wide.
 - [ ] Electron build still offers its existing DLNA picker (no regression).
 
 ## Discovery and selection
