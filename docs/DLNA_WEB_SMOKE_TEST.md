@@ -58,18 +58,20 @@ the helper's topology reader consolidated two Sonos entries as stereo pairs
 using `GetZoneGroupState` and the `ChannelMapSet`/`HTSatChanMapSet` markers,
 matching the current Electron logic. Topology members are merged only when
 their UUIDs were also discovered by SSDP. The supplied Jellyfin public info
-endpoint responded with version 12.4.0. This confirms host multicast visibility
-and topology parsing only; the Docker socket route and renderer
-playback/control remain unverified. Docker Desktop host networking requires
-separate opt-in and its SSDP multicast behavior is unverified. Record the exact
-engine, host OS, and network configuration when running the discovery checklist
-below. Mock tests do not satisfy this live gate.
+endpoint responded with version 12.4.0. An isolated Docker test stack then
+verified authentication and Sonos discovery through nginx and the helper's
+shared Unix socket; the web picker displayed the pair entry. The helper
+container uses host networking and the web container is bound to localhost.
+This confirms the Linux host-network discovery path, but no renderer command,
+volume change, or playback has been tested. Docker Desktop host networking
+requires separate opt-in and its SSDP multicast behavior is unverified. Record
+the exact engine, host OS, and network configuration when running the remaining
+control checklist below. Mock tests do not satisfy those control gates.
 
-A local container smoke check verified that nginx starts before the optional
-helper, serves the web root, proxies an authenticated-route validation request
-through the shared Unix socket, and that stopping the helper removes the
-socket. The web production build also passed with a 4 GiB Node heap. Neither
-check attempted SSDP discovery or renderer control.
+The Compose `dlna-helper` service explicitly runs
+`node /app/out/server/helper-entrypoint.js`; without this override the image's
+default nginx command would not create the Unix socket. The production web
+build passes with a 4 GiB Node heap.
 
 ## Setup
 

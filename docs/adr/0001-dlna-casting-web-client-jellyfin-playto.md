@@ -95,10 +95,12 @@ paths. A local Docker image build, Compose configuration check, nginx health
 check, same-origin request through the Unix socket, and graceful helper
 shutdown with socket cleanup have passed. Host-side SSDP discovery found seven
 renderer endpoints and the helper's topology reader consolidated two Sonos
-entries as stereo pairs, but neither check went through the Docker socket
-route. This does not verify authenticated web discovery or renderer control.
-Live credentials, Docker-to-renderer discovery, and real-device behavior
-remain unverified.
+entries as stereo pairs. An isolated host-network helper plus localhost-only
+web container then verified authenticated discovery through nginx and the Unix
+socket, and the web picker displayed the pair entry. The Compose helper now
+explicitly runs `node /app/out/server/helper-entrypoint.js`. No renderer
+command, volume change, or playback has been performed; real-device control
+and visual comparison remain unverified.
 
 The helper is integrated into the web UI for discovery, selection, playback,
 queue-next setup, group controls, volume, speaker properties, and playback

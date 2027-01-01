@@ -87,7 +87,11 @@ async function request<T>(
 
 const discover = async (): Promise<DlnaDevice[]> => {
     await ensureSession();
-    const result = await request<{ devices: DlnaDevice[] }>('/api/dlna/devices/discover', {});
+    const result = await request<{ devices: DlnaDevice[] }>(
+        '/api/dlna/devices/discover',
+        undefined,
+        'POST',
+    );
     discoveredDevices = new Map(result.devices.map((device) => [device.id, device]));
     return result.devices;
 };
