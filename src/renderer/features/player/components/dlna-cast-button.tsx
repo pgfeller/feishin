@@ -8,6 +8,7 @@ import { playerHandoff } from '../audio-player/engine/player-handoff';
 import { useCastStore } from '../casting/cast-store';
 import { isJellyfinServer } from '../casting/cast-types';
 import { webDlnaPlayer } from '../casting/dlna-http-adapter';
+import { getRestorableLocalVolume } from '../casting/previous-playback';
 
 import { DeviceList } from '/@/renderer/features/player/components/dlna/device-list';
 import { GroupBuilder } from '/@/renderer/features/player/components/dlna/group-builder';
@@ -21,6 +22,7 @@ import {
     useSettingsStoreActions,
 } from '/@/renderer/store';
 import { useTimestampStoreBase } from '/@/renderer/store/timestamp.store';
+import { logger } from '/@/renderer/utils/logger';
 import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 import { Button } from '/@/shared/components/button/button';
 import { Group } from '/@/shared/components/group/group';
@@ -52,11 +54,15 @@ export const DlnaCastButton = () => {
     const currentServer = useCurrentServer();
     const setCastDevice = useCastStore((state) => state.setDevice);
 
-    const [screen, setScreen] = useState<Screen>('idle');
+    const [screen, setScreen] = useState<Screen>(
+        settings.type === PlayerType.DLNA ? 'connected' : 'idle',
+    );
     const [showPopover, setShowPopover] = useState(false);
     const [devices, setDevices] = useState<DlnaDevice[]>([]);
     const [isLoading, setIsLoading] = useState(false);
-    const [connectedDeviceName, setConnectedDeviceName] = useState('');
+    const [connectedDeviceName, setConnectedDeviceName] = useState(
+        useCastStore.getState().deviceName,
+    );
     const [groupMemberList, setGroupMemberList] = useState<GroupMember[]>([]);
     const [isShiftDown, setIsShiftDown] = useState(false);
     const coordinatorRef = useRef<DlnaDevice | null>(null);
@@ -95,9 +101,8 @@ export const DlnaCastButton = () => {
         return dlnaPlayerListener.rendererDlnaToast(handler);
     }, []);
 
-    useEffect(() => {
-        if (!dlnaPlayerListener) return;
-        const handleGroupState = (_: unknown, state: GroupMember[]) => {
+    const applyGroupState = useCallback(
+        (state: GroupMember[]) => {
             setGroupMemberList(state);
             if (state.length > 1) {
                 setScreen('group');
@@ -106,18 +111,20 @@ export const DlnaCastButton = () => {
                 setScreen('connected');
                 setConnectedDeviceName(state[0].device.name);
                 coordinatorRef.current = state[0].device as DlnaDevice;
-            } else {
-                if (coordinatorRef.current) {
-                    setScreen('connected');
-                    setConnectedDeviceName(coordinatorRef.current.name);
-                    setGroupMemberList([
-                        { device: coordinatorRef.current, isCoordinator: true, volume: 50 },
-                    ]);
-                }
+            } else if (coordinatorRef.current) {
+                setScreen('connected');
+                setConnectedDeviceName(coordinatorRef.current.name);
+                setGroupMemberList([
+                    { device: coordinatorRef.current, isCoordinator: true, volume: 50 },
+                ]);
             }
-        };
-        return dlnaPlayerListener.rendererDlnaGroupState(handleGroupState);
-    }, [t]);
+        },
+        [t],
+    );
+    useEffect(() => {
+        if (!dlnaPlayerListener) return;
+        return dlnaPlayerListener.rendererDlnaGroupState((_, state) => applyGroupState(state));
+    }, [applyGroupState]);
     useEffect(() => {
         if (!dlnaPlayerListener) return;
         const handleDiscoveryUpdate = (_: unknown, updated: DlnaDevice[]) => {
@@ -147,11 +154,11 @@ export const DlnaCastButton = () => {
     const refreshGroupState = useCallback(async () => {
         if (!dlnaPlayer) return;
         try {
-            setGroupMemberList(await dlnaPlayer.getGroupState());
-        } catch {
-            // Catch
+            applyGroupState(await dlnaPlayer.getGroupState());
+        } catch (error) {
+            logger.error('Failed to refresh DLNA group state', { error });
         }
-    }, []);
+    }, [applyGroupState]);
 
     const handleSelect = useCallback(
         async (device: DlnaDevice) => {
@@ -354,22 +361,48 @@ export const DlnaCastButton = () => {
     }, [setCastDevice, setSettings, setVolume, settings, handleDiscover, mediaPause, isShiftDown]);
 
     useEffect(() => {
-        if (settings.previousLocalVolume !== undefined) {
-            const typeToRestore =
-                settings.previousPlayerType === PlayerType.DLNA
-                    ? PlayerType.WEB
-                    : (settings.previousPlayerType ?? previousPlayerTypeRef.current);
-            setSettings({
-                playback: {
-                    ...settings,
-                    previousLocalVolume: undefined,
-                    previousPlayerType: undefined,
-                    type: typeToRestore,
-                },
-            });
-        }
+        const previousLocalVolume = settings.previousLocalVolume;
+        let isMounted = true;
+        const initializePlaybackState = async () => {
+            try {
+                const groupState = await dlnaPlayer.getGroupState();
+                if (!isMounted) return;
+                const hasActiveDlnaConnection = groupState.length > 0;
+                if (hasActiveDlnaConnection) applyGroupState(groupState);
+                if (settings.type === PlayerType.DLNA && !hasActiveDlnaConnection) {
+                    setScreen('idle');
+                    setConnectedDeviceName('');
+                }
+                const restorableLocalVolume = getRestorableLocalVolume(
+                    previousLocalVolume,
+                    hasActiveDlnaConnection,
+                );
+                if (restorableLocalVolume === undefined) return;
+                const typeToRestore =
+                    settings.previousPlayerType === PlayerType.DLNA
+                        ? PlayerType.WEB
+                        : (settings.previousPlayerType ?? previousPlayerTypeRef.current);
+                setSettings({
+                    playback: {
+                        ...settings,
+                        previousLocalVolume: undefined,
+                        previousPlayerType: undefined,
+                        type: typeToRestore,
+                    },
+                });
+                setVolume(restorableLocalVolume);
+            } catch (error) {
+                logger.error('Failed to check DLNA connection before restoring playback', {
+                    error,
+                });
+            }
+        };
+        void initializePlaybackState();
+        return () => {
+            isMounted = false;
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [applyGroupState]);
 
     const expandGroupDevices = devices.filter(
         (d) =>

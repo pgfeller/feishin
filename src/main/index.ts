@@ -353,6 +353,12 @@ if (store.get('ignore_ssl')) {
     app.commandLine.appendSwitch('ignore-certificate-errors');
 }
 
+// Remote debugging can execute code in the app, so keep it opt-in and loopback-only.
+if (process.env.FEISHIN_ENABLE_REMOTE_DEBUGGING === '1') {
+    app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+    app.commandLine.appendSwitch('remote-debugging-port', '9222');
+}
+
 // From https://github.com/tutao/tutanota/commit/92c6ed27625fcf367f0fbcc755d83d7ff8fde94b
 if (isLinux() && !process.argv.some((a) => a.startsWith('--password-store='))) {
     const passwordStore = store.get('password_store', 'gnome-libsecret') as string;
