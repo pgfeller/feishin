@@ -90,12 +90,12 @@ verified authentication and Sonos discovery through nginx and the helper's
 shared Unix socket; the web picker displayed the pair entry. The helper
 container uses host networking and the web container is bound to localhost.
 This confirms the Linux host-network discovery path. A user-assisted control
-check connected to the selected `Büro (Stereo Pair)` entry while its reported
-transport state was `PAUSED_PLAYBACK`: the web volume slider changed the
-renderer from 12% to 3%, renderer state read-back confirmed 3%, and the slider
-restored the original 12%. The final renderer state remained paused; playback
-was not started. This verifies volume control and read/restore for this pair
-only. Other renderer controls, playback, and queue behavior remain unverified.
+check connected to a selected stereo-pair entry while its reported transport
+state was `PAUSED_PLAYBACK`: the web volume slider changed volume, renderer
+state read-back confirmed the change, and the original volume was restored.
+The final renderer state remained paused; playback was not started. This
+verifies volume control and read/restore for this pair only. Other renderer
+controls, playback, and queue behavior remain unverified.
 Docker Desktop host networking requires separate opt-in and its SSDP multicast
 behavior is unverified. Record the exact engine, host OS, and network
 configuration when running the remaining control checklist below. Mock tests
@@ -136,8 +136,8 @@ build passes with a 4 GiB Node heap.
 - [ ] Next / Previous advance and rewind to the correct track.
 - [ ] Seek moves the playhead where supported; record renderers where
       Seek returns 204 without seeking (known limitation).
-- [x] Volume slider changes renderer volume; a 12% to 3% change and restoration
-      to 12% were verified on the selected stereo pair without playback.
+- [x] Volume slider changes renderer volume; a change, state read-back, and
+      restoration were verified on a selected stereo pair without playback.
 - [ ] Mute toggles renderer mute state.
 - [ ] Playback state (current item, position, play state) updates
       without a manual refresh (2s poll).
