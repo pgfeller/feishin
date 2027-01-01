@@ -1,7 +1,7 @@
 import type { WheelEvent } from 'react';
 
 import isElectron from 'is-electron';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { webDlnaPlayer } from '../../casting/dlna-http-adapter';
@@ -109,9 +109,7 @@ const GroupMemberVolumeRow = ({
                         onClick={(event) => event.stopPropagation()}
                         onWheel={handleWheel}
                         size={6}
-                        thumbProps={{
-                            'aria-label': `${t('dlna.volume.label')}: ${member.device.name}`,
-                        }}
+                        thumbLabel={`${t('dlna.volume.label')}: ${member.device.name}`}
                         value={member.volume}
                         w={volumeWidth}
                     />
@@ -133,7 +131,6 @@ export const DlnaVolumeButton = ({
     const volumeWheelStep = useVolumeWheelStep();
     const volumeWidth = useVolumeWidth();
     const { decreaseVolume, increaseVolume, mediaToggleMute, setVolume } = usePlayer();
-    const volumeLabelId = useId();
     const isMinWidth = useMediaQuery('(max-width: 480px)');
     const hideSlider = isMinWidth && !showSliderOnMobile;
     const [sliderValue, setSliderValue] = useState(volume);
@@ -299,7 +296,7 @@ export const DlnaVolumeButton = ({
     return (
         <div className={styles.root}>
             {showSliderOnMobile && (
-                <Text className={styles.mobileLabel} id={volumeLabelId} size="xs">
+                <Text className={styles.mobileLabel} size="xs">
                     {t('dlna.volume.label')}
                 </Text>
             )}
@@ -363,10 +360,7 @@ export const DlnaVolumeButton = ({
                         onClick={(event) => event.stopPropagation()}
                         onWheel={handleVolumeWheel}
                         size={6}
-                        thumbProps={{
-                            'aria-label': showSliderOnMobile ? undefined : t('dlna.volume.label'),
-                            'aria-labelledby': showSliderOnMobile ? volumeLabelId : undefined,
-                        }}
+                        thumbLabel={t('dlna.volume.label')}
                         value={sliderValue}
                         w={showSliderOnMobile ? '60vw' : volumeWidth}
                     />
